@@ -1,0 +1,12 @@
+# Proje kuralları
+- Akıllı Seyahat ve Rota Planlayıcı. Next.js App Router, TypeScript, Tailwind, src/ dizini.
+- Arayüz dili Türkçe.
+- Yalnızca istenen fazı yap; sonraki faza geçme.
+- Fazda adı geçen dosyalarla ve ek görevlerin gerektirdiği dosyalarla sınırlı kal; tüm projeyi tarama.
+- Kısa cevap ver; değişmeyen kodu tekrar yazma.
+- Fazda belirtilmeyen paket kurma.
+- Gemini için yalnızca `@google/genai`; model adı `process.env.GEMINI_MODEL`.
+- API anahtarı yalnızca sunucuda; `NEXT_PUBLIC_` kullanma.
+- Mimari ve veri sözleşmesi: PLAN.md (gerektiğinde oku).
+- Fazdaki ana görevleri ve "Ek görevler"i tamamla; sonunda `npm run build` ile doğrula.
+- İzin verilen ek paket yalnızca fazda adı geçendir.
