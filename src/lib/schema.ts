@@ -1,0 +1,77 @@
+import { z } from "zod";
+
+export const BudgetLevelSchema = z.enum(["ekonomik", "orta", "luks"]);
+export const PaceLevelSchema = z.enum(["rahat", "normal", "yogun"]);
+export const StopCategorySchema = z.enum([
+  "tarih",
+  "yemek",
+  "doga",
+  "sanat",
+  "alisveris",
+  "eglence",
+]);
+
+const TIME_24H_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Kullanıcıdan gelen seyahat planı oluşturma isteği şeması. */
+export const TripRequestSchema = z.object({
+  city: z.string().trim().min(2, "Şehir adı en az 2 karakter olmalıdır."),
+  days: z.number().int().min(1, "En az 1 gün seçilmelidir.").max(5, "En fazla 5 gün seçilebilir."),
+  people: z.number().int().min(1, "En az 1 kişi olmalıdır.").max(10, "En fazla 10 kişi olabilir."),
+  budget: BudgetLevelSchema,
+  pace: PaceLevelSchema,
+  interests: z.array(z.string().trim().min(1)).default([]),
+  startDate: z
+    .string()
+    .regex(ISO_DATE_REGEX, "Başlangıç tarihi YYYY-AA-GG biçiminde olmalıdır.")
+    .optional(),
+  notes: z.string().trim().max(500, "Notlar en fazla 500 karakter olabilir.").optional(),
+});
+
+/** Tek bir rota durağı şeması. `cost` kişi başı TRY tutarıdır. */
+export const StopSchema = z.object({
+  time: z
+    .string()
+    .regex(TIME_24H_REGEX, "Saat 24 saatlik SS:DD biçiminde olmalıdır."),
+  durationMin: z.number().int().min(15).max(720),
+  name: z.string().trim().min(1, "Durak adı boş olamaz."),
+  category: StopCategorySchema,
+  description: z.string().trim().min(1, "Durak açıklaması boş olamaz."),
+  lat: z.number().min(-90, "Enlem -90 ile 90 arasında olmalıdır.").max(90, "Enlem -90 ile 90 arasında olmalıdır."),
+  lng: z.number().min(-180, "Boylam -180 ile 180 arasında olmalıdır.").max(180, "Boylam -180 ile 180 arasında olmalıdır."),
+  cost: z.number().min(0, "Maliyet negatif olamaz."),
+});
+
+/** Tek bir günün rota planı şeması. */
+export const DayPlanSchema = z.object({
+  day: z.number().int().min(1).max(5),
+  area: z.string().trim().min(1, "Bölge adı boş olamaz."),
+  dayCost: z.number().min(0),
+  stops: z.array(StopSchema).min(1, "Her günde en az 1 durak olmalıdır."),
+});
+
+/** API yanıtı ve uygulama içi tam seyahat planı şeması. */
+export const TripPlanSchema = z.object({
+  city: z.string().trim().min(1, "Şehir adı boş olamaz."),
+  currency: z.literal("TRY"),
+  totalCost: z.number().min(0),
+  days: z.array(DayPlanSchema).min(1).max(5),
+});
+
+/** Tarayıcıda (localStorage) saklanan kayıtlı plan şeması. */
+export const SavedTripSchema = z.object({
+  id: z.string().trim().min(1),
+  createdAt: z.string().datetime({ message: "Geçersiz ISO tarih biçimi." }),
+  request: TripRequestSchema,
+  plan: TripPlanSchema,
+});
+
+export type BudgetLevel = z.infer<typeof BudgetLevelSchema>;
+export type PaceLevel = z.infer<typeof PaceLevelSchema>;
+export type StopCategory = z.infer<typeof StopCategorySchema>;
+export type TripRequest = z.infer<typeof TripRequestSchema>;
+export type Stop = z.infer<typeof StopSchema>;
+export type DayPlan = z.infer<typeof DayPlanSchema>;
+export type TripPlan = z.infer<typeof TripPlanSchema>;
+export type SavedTrip = z.infer<typeof SavedTripSchema>;
