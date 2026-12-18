@@ -1,3 +1,7 @@
+"use client";
+
+import { useState } from "react";
+import { TripForm } from "@/components/TripForm";
 import {
   Badge,
   Button,
@@ -6,6 +10,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui";
+import { BUDGET_LABELS, PACE_LABELS } from "@/lib/format";
+import type { TripRequest } from "@/lib/schema";
 
 const features = [
   {
@@ -35,28 +41,50 @@ const steps = [
 ];
 
 export default function Home() {
+  const [lastRequest, setLastRequest] = useState<TripRequest | null>(null);
+
+  const handleTripSubmit = (request: TripRequest) => {
+    console.log("TripRequest:", request);
+    setLastRequest(request);
+  };
+
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-16 px-4 py-14 sm:px-6 sm:py-20">
-      <section className="flex flex-col items-start gap-6">
-        <Badge variant="primary">Faz 1 · Kurulum Tamamlandı</Badge>
-        <h1 className="max-w-3xl text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
-          Seyahatinizi dakikalar içinde{" "}
-          <span className="text-primary">akıllı rotalara</span> dönüştürün.
-        </h1>
-        <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-          İlgi alanlarınıza, bütçenize ve temponuza göre hazırlanmış günlük
-          gezi programları ile hem zamandan kazanın hem de şehrin en özel
-          duraklarını harita üzerinde keşfedin.
-        </p>
-        <div className="flex flex-wrap items-center gap-3 pt-2">
-          <a href="#ozellikler">
-            <Button size="lg">Özellikleri İncele</Button>
-          </a>
-          <a href="#nasil-calisir">
-            <Button variant="outline" size="lg">
-              Nasıl Çalışır?
-            </Button>
-          </a>
+    <div className="mx-auto flex max-w-6xl flex-col gap-16 px-4 py-12 sm:px-6 sm:py-16">
+      <section className="grid items-start gap-10 lg:grid-cols-12">
+        <div className="flex flex-col items-start gap-5 lg:col-span-5">
+          <Badge variant="primary">Faz 3 · Akıllı Planlayıcı</Badge>
+          <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+            Seyahatinizi dakikalar içinde{" "}
+            <span className="text-primary">akıllı rotalara</span> dönüştürün.
+          </h1>
+          <p className="text-base leading-relaxed text-muted-foreground">
+            İlgi alanlarınıza, bütçenize ve temponuza göre hazırlanmış günlük
+            gezi programları ile hem zamandan kazanın hem de şehrin en özel
+            duraklarını keşfedin.
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <a href="#ozellikler">
+              <Button variant="outline">Özellikleri İncele</Button>
+            </a>
+            <a href="#nasil-calisir">
+              <Button variant="ghost">Nasıl Çalışır?</Button>
+            </a>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4 lg:col-span-7">
+          <TripForm onSubmit={handleTripSubmit} />
+          {lastRequest && (
+            <Card className="border-primary/40 bg-primary/5 p-4">
+              <p className="text-sm font-medium text-foreground">
+                Form verisi alındı ve konsola yazıldı:{" "}
+                <span className="text-primary">{lastRequest.city}</span> (
+                {lastRequest.days} gün, {lastRequest.people} kişi,{" "}
+                {BUDGET_LABELS[lastRequest.budget]},{" "}
+                {PACE_LABELS[lastRequest.pace]})
+              </p>
+            </Card>
+          )}
         </div>
       </section>
 

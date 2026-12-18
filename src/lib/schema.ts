@@ -26,7 +26,7 @@ export const TripRequestSchema = z.object({
     .string()
     .regex(ISO_DATE_REGEX, "Başlangıç tarihi YYYY-AA-GG biçiminde olmalıdır.")
     .optional(),
-  notes: z.string().trim().max(500, "Notlar en fazla 500 karakter olabilir.").optional(),
+  notes: z.string().trim().max(300, "Özel istekler en fazla 300 karakter olabilir.").optional(),
 });
 
 /** Tek bir rota durağı şeması. `cost` kişi başı TRY tutarıdır. */
