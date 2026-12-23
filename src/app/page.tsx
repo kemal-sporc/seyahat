@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { BudgetSummary } from "@/components/BudgetSummary";
 import { MapWrapper } from "@/components/MapWrapper";
+import { SavedTrips } from "@/components/SavedTrips";
 import { Timeline } from "@/components/Timeline";
 import { TripForm } from "@/components/TripForm";
 import {
@@ -12,11 +13,30 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  ToastContainer,
+  type ToastItem,
+  type ToastVariant,
 } from "@/components/ui";
+import { applyCostCalculations } from "@/lib/cost";
 import { CATEGORY_LABELS, formatCurrencyTRY, formatDuration } from "@/lib/format";
 import { SAMPLE_IZMIT_PLAN, SAMPLE_IZMIT_REQUEST } from "@/lib/sample";
 import { moveStopInDay, removeStopFromDay } from "@/lib/schedule";
-import type { TripPlan, TripRequest } from "@/lib/schema";
+import type {
+  DayPlan,
+  SavedTrip,
+  Stop,
+  TripPlan,
+  TripRequest,
+} from "@/lib/schema";
+import {
+  deleteSavedTrip,
+  duplicateSavedTrip,
+  exportSavedTripsJson,
+  importSavedTripsJson,
+  loadSavedTrips,
+  renameSavedTrip,
+  saveTrip,
+} from "@/lib/storage";
 
 const LOADING_MESSAGES = [
   "Şehir ve ilgi alanları analiz ediliyor...",
@@ -61,6 +81,38 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingStep, setLoadingStep] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+  const [regeneratingDay, setRegeneratingDay] = useState<number | null>(null);
+  const [suggestingStop, setSuggestingStop] = useState<{
+    day: number;
+    stopIndex: number;
+  } | null>(null);
+  const [stopAlternatives, setStopAlternatives] = useState<{
+    day: number;
+    stopIndex: number;
+    options: Stop[];
+  } | null>(null);
+  const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
+  const [activeTripId, setActiveTripId] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const addToast = useCallback(
+    (message: string, variant: ToastVariant = "info") => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev, { id, message, variant }]);
+      setTimeout(() => {
+        dismissToast(id);
+      }, 3500);
+    },
+    [dismissToast]
+  );
+
+  useEffect(() => {
+    setSavedTrips(loadSavedTrips());
+  }, []);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -106,6 +158,8 @@ export default function Home() {
       setPlan(data);
       setUndoStack([]);
       setActiveRequest(request);
+      setActiveTripId(null);
+      setStopAlternatives(null);
     } catch (err) {
       const message =
         err instanceof Error
@@ -122,6 +176,8 @@ export default function Home() {
     setPlan(SAMPLE_IZMIT_PLAN);
     setUndoStack([]);
     setActiveRequest(SAMPLE_IZMIT_REQUEST);
+    setActiveTripId(null);
+    setStopAlternatives(null);
     setSelectedDay(1);
     setSelectedStop(null);
   };
@@ -168,6 +224,260 @@ export default function Home() {
     setUndoStack((prev) => prev.slice(0, -1));
     setPlan(previous);
     setSelectedStop(null);
+    setStopAlternatives(null);
+  };
+
+  const buildFallbackRequest = (currentPlan: TripPlan): TripRequest => ({
+    city: currentPlan.city,
+    days: currentPlan.days.length,
+    people: 2,
+    budget: "orta",
+    pace: "normal",
+    interests: [],
+  });
+
+  const handleRegenerateDay = async (day: number) => {
+    if (!plan || regeneratingDay !== null) return;
+    const requestPayload = activeRequest ?? buildFallbackRequest(plan);
+    const currentDayObj = plan.days.find((d) => d.day === day);
+    const excludedStopNames = plan.days
+      .filter((d) => d.day !== day)
+      .flatMap((d) => d.stops.map((s) => s.name));
+
+    setRegeneratingDay(day);
+    setStopAlternatives(null);
+
+    try {
+      const response = await fetch("/api/regenerate-day", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          request: requestPayload,
+          day,
+          excludedStopNames,
+          currentArea: currentDayObj?.area,
+        }),
+      });
+
+      const data = (await response.json().catch(() => null)) as
+        | (DayPlan & { error?: string })
+        | { error?: string }
+        | null;
+
+      if (!response.ok || !data || !("stops" in data)) {
+        throw new Error(
+          data && "error" in data && data.error
+            ? data.error
+            : "Gün yenilenirken bir hata oluştu."
+        );
+      }
+
+      const nextPlanRaw: TripPlan = {
+        ...plan,
+        days: plan.days.map((d) => (d.day === day ? { ...data, day } : d)),
+      };
+      const nextPlan = applyCostCalculations(
+        nextPlanRaw,
+        requestPayload.people
+      );
+
+      setUndoStack((prev) => [...prev, plan]);
+      setPlan(nextPlan);
+      setSelectedStop(null);
+      addToast(`${day}. gün başarıyla yenilendi.`, "success");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Gün yenilenemedi.";
+      addToast(message, "error");
+    } finally {
+      setRegeneratingDay(null);
+    }
+  };
+
+  const handleSuggestAlternatives = async (day: number, stopIndex: number) => {
+    if (!plan || suggestingStop !== null) return;
+    const dayObj = plan.days.find((d) => d.day === day);
+    const targetStop = dayObj?.stops[stopIndex];
+    if (!dayObj || !targetStop) return;
+
+    const requestPayload = activeRequest ?? buildFallbackRequest(plan);
+    const excludedStopNames = plan.days.flatMap((d) =>
+      d.stops.map((s) => s.name)
+    );
+
+    setSuggestingStop({ day, stopIndex });
+
+    try {
+      const response = await fetch("/api/regenerate-day", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "alternatives",
+          request: requestPayload,
+          day,
+          area: dayObj.area,
+          targetStop,
+          excludedStopNames,
+        }),
+      });
+
+      const data = (await response.json().catch(() => null)) as
+        | { alternatives?: Stop[]; error?: string }
+        | null;
+
+      if (!response.ok || !data?.alternatives?.length) {
+        throw new Error(
+          data?.error ?? "Alternatif duraklar getirilemedi."
+        );
+      }
+
+      setStopAlternatives({
+        day,
+        stopIndex,
+        options: data.alternatives.slice(0, 3),
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Alternatif önerilemedi.";
+      addToast(message, "error");
+    } finally {
+      setSuggestingStop(null);
+    }
+  };
+
+  const handleSelectAlternative = (
+    day: number,
+    stopIndex: number,
+    newStop: Stop
+  ) => {
+    if (!plan) return;
+    const people = activeRequest?.people ?? 2;
+
+    const nextPlanRaw: TripPlan = {
+      ...plan,
+      days: plan.days.map((d) =>
+        d.day === day
+          ? {
+              ...d,
+              stops: d.stops.map((s, idx) => (idx === stopIndex ? newStop : s)),
+            }
+          : d
+      ),
+    };
+    const nextPlan = applyCostCalculations(nextPlanRaw, people);
+
+    setUndoStack((prev) => [...prev, plan]);
+    setPlan(nextPlan);
+    setStopAlternatives(null);
+    setSelectedStop(stopIndex);
+    addToast(`"${newStop.name}" durağı seçildi.`, "success");
+  };
+
+  const handleSaveCurrentTrip = () => {
+    if (!plan) return;
+    try {
+      const req = activeRequest ?? buildFallbackRequest(plan);
+      const { trip, trips } = saveTrip(req, plan);
+      setSavedTrips(trips);
+      setActiveTripId(trip.id);
+      addToast("Plan tarayıcıya kaydedildi.", "success");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Plan kaydedilemedi.";
+      addToast(message, "error");
+    }
+  };
+
+  const handleLoadSavedTrip = (trip: SavedTrip) => {
+    setError(null);
+    setPlan(trip.plan);
+    setActiveRequest(trip.request);
+    setActiveTripId(trip.id);
+    setUndoStack([]);
+    setStopAlternatives(null);
+    setSelectedDay(trip.plan.days[0]?.day ?? 1);
+    setSelectedStop(null);
+    addToast(
+      `"${trip.name ?? trip.plan.city}" planı açıldı.`,
+      "info"
+    );
+  };
+
+  const handleDeleteSavedTrip = (id: string) => {
+    try {
+      const nextTrips = deleteSavedTrip(id);
+      setSavedTrips(nextTrips);
+      if (activeTripId === id) {
+        setActiveTripId(null);
+      }
+      addToast("Kayıtlı plan silindi.", "info");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Plan silinemedi.";
+      addToast(message, "error");
+    }
+  };
+
+  const handleRenameSavedTrip = (id: string, newName: string) => {
+    try {
+      const nextTrips = renameSavedTrip(id, newName);
+      setSavedTrips(nextTrips);
+      addToast("Plan adı güncellendi.", "success");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Plan adı güncellenemedi.";
+      addToast(message, "error");
+    }
+  };
+
+  const handleDuplicateSavedTrip = (id: string) => {
+    try {
+      const { trips } = duplicateSavedTrip(id);
+      setSavedTrips(trips);
+      addToast("Plan kopyalandı.", "success");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Plan kopyalanamadı.";
+      addToast(message, "error");
+    }
+  };
+
+  const triggerJsonDownload = (content: string, fileName: string) => {
+    const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportAllJson = () => {
+    const json = exportSavedTripsJson(savedTrips);
+    triggerJsonDownload(json, "seyahat-planlarim.json");
+    addToast("Kayıtlı planlar JSON olarak indirildi.", "success");
+  };
+
+  const handleExportSingleJson = (trip: SavedTrip) => {
+    const json = exportSavedTripsJson([trip]);
+    const safeCity = trip.plan.city.toLowerCase().replace(/[^a-z0-9]+/gi, "-");
+    triggerJsonDownload(json, `seyahat-${safeCity || "plan"}.json`);
+    addToast("Plan JSON olarak indirildi.", "success");
+  };
+
+  const handleImportJson = async (file: File) => {
+    try {
+      const text = await file.text();
+      const { addedCount, trips } = importSavedTripsJson(text);
+      setSavedTrips(trips);
+      addToast(`${addedCount} plan başarıyla içe aktarıldı.`, "success");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "JSON içe aktarılamadı.";
+      addToast(message, "error");
+    }
   };
 
   const activeDayObj =
@@ -286,6 +596,13 @@ export default function Home() {
               onSelectStop={setSelectedStop}
               onMoveStop={handleMoveStop}
               onDeleteStop={handleDeleteStop}
+              onRegenerateDay={handleRegenerateDay}
+              regeneratingDay={regeneratingDay}
+              onSuggestAlternatives={handleSuggestAlternatives}
+              suggestingStop={suggestingStop}
+              stopAlternatives={stopAlternatives}
+              onSelectAlternative={handleSelectAlternative}
+              onDismissAlternatives={() => setStopAlternatives(null)}
               canUndo={undoStack.length > 0}
               onUndo={handleUndo}
               isLoading={isLoading}
@@ -391,6 +708,20 @@ export default function Home() {
             }}
           />
         )}
+
+        <SavedTrips
+          trips={savedTrips}
+          activeTripId={activeTripId}
+          canSaveCurrent={Boolean(plan && !isLoading)}
+          onSaveCurrent={handleSaveCurrentTrip}
+          onLoadTrip={handleLoadSavedTrip}
+          onDeleteTrip={handleDeleteSavedTrip}
+          onRenameTrip={handleRenameSavedTrip}
+          onDuplicateTrip={handleDuplicateSavedTrip}
+          onExportAllJson={handleExportAllJson}
+          onExportSingleJson={handleExportSingleJson}
+          onImportJson={handleImportJson}
+        />
       </section>
 
       <section id="ozellikler" className="flex flex-col gap-6">
@@ -441,6 +772,8 @@ export default function Home() {
           </ol>
         </Card>
       </section>
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

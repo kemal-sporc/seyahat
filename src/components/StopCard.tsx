@@ -16,6 +16,8 @@ export interface StopCardProps {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onDelete?: () => void;
+  onSuggestAlternatives?: () => void;
+  isSuggestingAlternatives?: boolean;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   canDelete?: boolean;
@@ -79,6 +81,8 @@ export function StopCard({
   onMoveUp,
   onMoveDown,
   onDelete,
+  onSuggestAlternatives,
+  isSuggestingAlternatives = false,
   canMoveUp = false,
   canMoveDown = false,
   canDelete = false,
@@ -275,25 +279,43 @@ export function StopCard({
               </span>
             </div>
 
-            <a
-              href={mapsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-            >
-              Google Haritalar&apos;da aç
-              <svg
-                className="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
+            <div className="flex flex-wrap items-center gap-3">
+              {onSuggestAlternatives && (
+                <button
+                  type="button"
+                  disabled={isSuggestingAlternatives}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSuggestAlternatives();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 px-2.5 py-1 font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                >
+                  {isSuggestingAlternatives
+                    ? "Öneriler getiriliyor..."
+                    : "Alternatif öner"}
+                </button>
+              )}
+
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
               >
-                <path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" />
-              </svg>
-            </a>
+                Google Haritalar&apos;da aç
+                <svg
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" />
+                </svg>
+              </a>
+            </div>
           </div>
         )}
       </div>

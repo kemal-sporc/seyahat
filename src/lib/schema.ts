@@ -62,9 +62,33 @@ export const TripPlanSchema = z.object({
 /** Tarayıcıda (localStorage) saklanan kayıtlı plan şeması. */
 export const SavedTripSchema = z.object({
   id: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(120).optional(),
   createdAt: z.string().datetime({ message: "Geçersiz ISO tarih biçimi." }),
   request: TripRequestSchema,
   plan: TripPlanSchema,
+});
+
+/** Tek bir günü yeniden üretme isteği şeması. */
+export const RegenerateDayRequestSchema = z.object({
+  request: TripRequestSchema,
+  day: z.number().int().min(1).max(5),
+  excludedStopNames: z.array(z.string().trim().min(1)).default([]),
+  currentArea: z.string().trim().optional(),
+});
+
+/** Tek bir durak için 3 alternatif öneri isteği şeması. */
+export const SuggestAlternativesRequestSchema = z.object({
+  mode: z.literal("alternatives"),
+  request: TripRequestSchema,
+  day: z.number().int().min(1).max(5),
+  area: z.string().trim().min(1),
+  targetStop: StopSchema,
+  excludedStopNames: z.array(z.string().trim().min(1)).default([]),
+});
+
+/** Durak alternatifleri yanıt şeması. */
+export const StopAlternativesResponseSchema = z.object({
+  alternatives: z.array(StopSchema).min(1).max(3),
 });
 
 export type BudgetLevel = z.infer<typeof BudgetLevelSchema>;
@@ -75,3 +99,5 @@ export type Stop = z.infer<typeof StopSchema>;
 export type DayPlan = z.infer<typeof DayPlanSchema>;
 export type TripPlan = z.infer<typeof TripPlanSchema>;
 export type SavedTrip = z.infer<typeof SavedTripSchema>;
+export type RegenerateDayRequest = z.infer<typeof RegenerateDayRequestSchema>;
+export type SuggestAlternativesRequest = z.infer<typeof SuggestAlternativesRequestSchema>;

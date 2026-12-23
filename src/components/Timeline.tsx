@@ -4,7 +4,7 @@ import { useState } from "react";
 import { DayCard } from "@/components/DayCard";
 import { Badge, Button, Card, Spinner } from "@/components/ui";
 import { CATEGORY_LABELS, formatCurrencyTRY } from "@/lib/format";
-import type { StopCategory, TripPlan } from "@/lib/schema";
+import type { Stop, StopCategory, TripPlan } from "@/lib/schema";
 
 const ALL_CATEGORIES: StopCategory[] = [
   "tarih",
@@ -25,6 +25,13 @@ export interface TimelineProps {
   onSelectStop: (stopIndex: number | null) => void;
   onMoveStop?: (day: number, fromIndex: number, toIndex: number) => void;
   onDeleteStop?: (day: number, stopIndex: number) => void;
+  onRegenerateDay?: (day: number) => void;
+  regeneratingDay?: number | null;
+  onSuggestAlternatives?: (day: number, stopIndex: number) => void;
+  suggestingStop?: { day: number; stopIndex: number } | null;
+  stopAlternatives?: { day: number; stopIndex: number; options: Stop[] } | null;
+  onSelectAlternative?: (day: number, stopIndex: number, stop: Stop) => void;
+  onDismissAlternatives?: () => void;
   canUndo?: boolean;
   onUndo?: () => void;
   isLoading?: boolean;
@@ -43,6 +50,13 @@ export function Timeline({
   onSelectStop,
   onMoveStop,
   onDeleteStop,
+  onRegenerateDay,
+  regeneratingDay = null,
+  onSuggestAlternatives,
+  suggestingStop = null,
+  stopAlternatives = null,
+  onSelectAlternative,
+  onDismissAlternatives,
   canUndo = false,
   onUndo,
   isLoading = false,
@@ -278,6 +292,37 @@ export function Timeline({
             ? (stopIndex) => onDeleteStop(activeDayPlan.day, stopIndex)
             : undefined
         }
+        onRegenerateDay={
+          onRegenerateDay
+            ? () => onRegenerateDay(activeDayPlan.day)
+            : undefined
+        }
+        isRegeneratingDay={regeneratingDay === activeDayPlan.day}
+        onSuggestAlternatives={
+          onSuggestAlternatives
+            ? (stopIndex) => onSuggestAlternatives(activeDayPlan.day, stopIndex)
+            : undefined
+        }
+        suggestingStopIndex={
+          suggestingStop?.day === activeDayPlan.day
+            ? suggestingStop.stopIndex
+            : null
+        }
+        stopAlternatives={
+          stopAlternatives?.day === activeDayPlan.day
+            ? {
+                stopIndex: stopAlternatives.stopIndex,
+                options: stopAlternatives.options,
+              }
+            : null
+        }
+        onSelectAlternative={
+          onSelectAlternative
+            ? (stopIndex, stop) =>
+                onSelectAlternative(activeDayPlan.day, stopIndex, stop)
+            : undefined
+        }
+        onDismissAlternatives={onDismissAlternatives}
       />
     </div>
   );
