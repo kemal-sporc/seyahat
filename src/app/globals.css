@@ -63,3 +63,48 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
+
+/* Leaflet harita popup ve kontrolleri için tema uyumu */
+.leaflet-container {
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  background-color: var(--surface-muted);
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background-color: var(--surface);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.2);
+}
+
+.leaflet-popup-close-button {
+  color: var(--muted-foreground) !important;
+}
+
+.leaflet-popup-close-button:hover {
+  color: var(--foreground) !important;
+}
+
+.leaflet-bar a {
+  background-color: var(--surface) !important;
+  color: var(--foreground) !important;
+  border-color: var(--border) !important;
+}
+
+.leaflet-bar a:hover {
+  background-color: var(--surface-muted) !important;
+}
+
+.leaflet-control-attribution {
+  background-color: color-mix(in srgb, var(--surface) 85%, transparent) !important;
+  color: var(--muted-foreground) !important;
+}
+
+.leaflet-control-attribution a {
+  color: var(--primary) !important;
+}
+
+.dark .leaflet-tile-pane {
+  filter: brightness(0.85) contrast(1.06);
+}

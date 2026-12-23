@@ -1,0 +1,444 @@
+"use client";
+
+import "leaflet/dist/leaflet.css";
+import L from "leaflet";
+import { useEffect, useMemo, useState } from "react";
+import {
+  MapContainer,
+  Marker,
+  Polyline,
+  Popup,
+  TileLayer,
+  useMap,
+} from "react-leaflet";
+import { Badge, Button, Card } from "@/components/ui";
+import {
+  CATEGORY_COLORS,
+  CATEGORY_LABELS,
+  formatCurrencyTRY,
+  formatDuration,
+} from "@/lib/format";
+import type { Stop, StopCategory, TripPlan } from "@/lib/schema";
+
+const DAY_COLORS = [
+  "#0f766e", // 1. Gün: Teal
+  "#2563eb", // 2. Gün: Mavi
+  "#d97706", // 3. Gün: Kehribar
+  "#7c3aed", // 4. Gün: Mor
+  "#db2777", // 5. Gün: Pembe
+] as const;
+
+const ALL_CATEGORIES: StopCategory[] = [
+  "tarih",
+  "yemek",
+  "doga",
+  "sanat",
+  "alisveris",
+  "eglence",
+];
+
+export interface MapViewProps {
+  plan: TripPlan | null;
+  selectedDay: number;
+  selectedStop: number | null;
+  onSelectDay?: (day: number) => void;
+  onSelectStop?: (stopIndex: number | null) => void;
+}
+
+interface VisibleStopItem {
+  day: number;
+  stopIndex: number;
+  stop: Stop;
+  color: string;
+}
+
+function createNumberedIcon(
+  number: number,
+  color: string,
+  isSelected: boolean
+): L.DivIcon {
+  const size = isSelected ? 34 : 28;
+  const ring = isSelected
+    ? "box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.35), 0 4px 12px rgba(15, 23, 42, 0.35);"
+    : "box-shadow: 0 2px 8px rgba(15, 23, 42, 0.3);";
+
+  return L.divIcon({
+    className: "custom-numbered-marker",
+    html: `<div style="
+      width:${size}px;
+      height:${size}px;
+      border-radius:9999px;
+      background:${color};
+      color:#ffffff;
+      border:2.5px solid #ffffff;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:700;
+      font-size:${isSelected ? 13 : 12}px;
+      line-height:1;
+      transition:transform 0.15s ease;
+      ${ring}
+    ">${number}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -(size / 2) - 4],
+  });
+}
+
+interface MapControllerProps {
+  positions: [number, number][];
+  fitKey: string;
+  isFullscreen: boolean;
+}
+
+function MapController({
+  positions,
+  fitKey,
+  isFullscreen,
+}: MapControllerProps) {
+  const map = useMap();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [map, isFullscreen]);
+
+  useEffect(() => {
+    const container = map.getContainer();
+    if (typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [map]);
+
+  useEffect(() => {
+    if (positions.length === 0) return;
+
+    const bounds = L.latLngBounds(positions);
+    map.fitBounds(bounds, {
+      padding: [36, 36],
+      maxZoom: 15,
+      animate: true,
+    });
+  }, [map, positions, fitKey]);
+
+  return null;
+}
+
+/** Etkileşimli Leaflet rota haritası bileşeni. */
+export function MapView({
+  plan,
+  selectedDay,
+  selectedStop,
+  onSelectDay,
+  onSelectStop,
+}: MapViewProps) {
+  const [viewMode, setViewMode] = useState<"day" | "all">("day");
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [fitCounter, setFitCounter] = useState<number>(0);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isFullscreen]);
+
+  const visibleDays = useMemo(() => {
+    if (!plan) return [];
+    if (viewMode === "all") return plan.days;
+    const active =
+      plan.days.find((d) => d.day === selectedDay) ?? plan.days[0];
+    return active ? [active] : [];
+  }, [plan, selectedDay, viewMode]);
+
+  const visibleStops = useMemo<VisibleStopItem[]>(() => {
+    const items: VisibleStopItem[] = [];
+    for (const dayPlan of visibleDays) {
+      const dayColor = DAY_COLORS[(dayPlan.day - 1) % DAY_COLORS.length];
+      dayPlan.stops.forEach((stop, index) => {
+        const color =
+          viewMode === "all"
+            ? dayColor
+            : CATEGORY_COLORS[stop.category].hex;
+        items.push({
+          day: dayPlan.day,
+          stopIndex: index,
+          stop,
+          color,
+        });
+      });
+    }
+    return items;
+  }, [visibleDays, viewMode]);
+
+  const allPositions = useMemo<[number, number][]>(
+    () => visibleStops.map((item) => [item.stop.lat, item.stop.lng]),
+    [visibleStops]
+  );
+
+  const presentCategories = useMemo<StopCategory[]>(() => {
+    const set = new Set(visibleStops.map((item) => item.stop.category));
+    return ALL_CATEGORIES.filter((cat) => set.has(cat));
+  }, [visibleStops]);
+
+  const fitKey = `${plan?.city ?? "none"}-${selectedDay}-${viewMode}-${fitCounter}`;
+
+  const defaultCenter: [number, number] =
+    allPositions[0] ?? [40.7654, 29.9408];
+
+  const mapContent = (
+    <Card
+      className={
+        isFullscreen
+          ? "flex h-full w-full flex-col gap-3 rounded-2xl p-4 sm:p-5"
+          : "flex flex-col gap-3 p-4 sm:p-5"
+      }
+    >
+      {/* Üst kontrol çubuğu */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h3 className="text-base font-semibold text-foreground">
+            Rota Haritası
+          </h3>
+          {plan && (
+            <Badge variant="default">
+              {viewMode === "all" ? "Tüm günler" : `${selectedDay}. Gün`}
+            </Badge>
+          )}
+        </div>
+
+        {plan && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex rounded-xl border border-border bg-surface-muted/60 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("day")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                  viewMode === "day"
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Seçili gün
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("all")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                  viewMode === "all"
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Tüm günler
+              </button>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setFitCounter((n) => n + 1)}
+              title="Rotayı haritaya sığdır"
+            >
+              Rotayı sığdır
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsFullscreen((prev) => !prev)}
+              aria-label={isFullscreen ? "Tam ekrandan çık" : "Tam ekran"}
+            >
+              {isFullscreen ? "Küçült" : "Tam ekran"}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Harita veya boş durum */}
+      {!plan || visibleStops.length === 0 ? (
+        <div className="flex h-[360px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-surface-muted/30 p-6 text-center text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">
+            Harita görünümü hazır
+          </p>
+          <p>
+            Bir rota oluşturduğunuzda veya örnek planı açtığınızda duraklar ve
+            günlük rota çizgisi burada görüntülenir.
+          </p>
+        </div>
+      ) : (
+        <div
+          className={
+            isFullscreen
+              ? "relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border"
+              : "relative h-[380px] overflow-hidden rounded-xl border border-border sm:h-[420px]"
+          }
+        >
+          <MapContainer
+            center={defaultCenter}
+            zoom={13}
+            scrollWheelZoom={true}
+            className="h-full w-full z-0"
+          >
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıda bulunanları'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+
+            <MapController
+              positions={allPositions}
+              fitKey={fitKey}
+              isFullscreen={isFullscreen}
+            />
+
+            {visibleDays.map((dayPlan) => {
+              const positions = dayPlan.stops.map(
+                (stop) => [stop.lat, stop.lng] as [number, number]
+              );
+              const lineColor =
+                viewMode === "all"
+                  ? DAY_COLORS[(dayPlan.day - 1) % DAY_COLORS.length]
+                  : "#0f766e";
+
+              return (
+                <Polyline
+                  key={`line-day-${dayPlan.day}`}
+                  positions={positions}
+                  pathOptions={{
+                    color: lineColor,
+                    weight: 3.5,
+                    opacity: 0.8,
+                    dashArray: viewMode === "all" ? undefined : "6 6",
+                  }}
+                />
+              );
+            })}
+
+            {visibleStops.map(({ day, stopIndex, stop, color }) => {
+              const isSelected =
+                day === selectedDay && selectedStop === stopIndex;
+
+              return (
+                <Marker
+                  key={`marker-${day}-${stopIndex}-${stop.name}`}
+                  position={[stop.lat, stop.lng]}
+                  icon={createNumberedIcon(stopIndex + 1, color, isSelected)}
+                  eventHandlers={{
+                    click: () => {
+                      if (day !== selectedDay) {
+                        onSelectDay?.(day);
+                      }
+                      onSelectStop?.(stopIndex);
+                    },
+                  }}
+                >
+                  <Popup>
+                    <div className="flex min-w-[200px] max-w-[240px] flex-col gap-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-primary">
+                          {viewMode === "all"
+                            ? `${day}. Gün · #${stopIndex + 1}`
+                            : `Durak #${stopIndex + 1}`}
+                        </span>
+                        <span className="rounded-md bg-surface-muted px-1.5 py-0.5 font-medium text-foreground">
+                          {CATEGORY_LABELS[stop.category]}
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-foreground">
+                        {stop.name}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {stop.time} · {formatDuration(stop.durationMin)} ·{" "}
+                        {stop.cost === 0
+                          ? "Ücretsiz"
+                          : formatCurrencyTRY(stop.cost)}
+                      </p>
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                          `${stop.lat},${stop.lng}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex font-medium text-primary underline underline-offset-2"
+                      >
+                        Google Haritalar&apos;da aç
+                      </a>
+                    </div>
+                  </Popup>
+                </Marker>
+              );
+            })}
+          </MapContainer>
+        </div>
+      )}
+
+      {/* Lejant */}
+      {plan && visibleStops.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-xs text-muted-foreground">
+          {viewMode === "day"
+            ? presentCategories.map((category) => (
+                <span
+                  key={category}
+                  className="inline-flex items-center gap-1.5"
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: CATEGORY_COLORS[category].hex }}
+                  />
+                  <span>{CATEGORY_LABELS[category]}</span>
+                </span>
+              ))
+            : plan.days.map((dayPlan) => {
+                const color =
+                  DAY_COLORS[(dayPlan.day - 1) % DAY_COLORS.length];
+                return (
+                  <button
+                    key={dayPlan.day}
+                    type="button"
+                    onClick={() => {
+                      onSelectDay?.(dayPlan.day);
+                      onSelectStop?.(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-surface-muted hover:text-foreground"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: color }}
+                    />
+                    <span>{dayPlan.day}. Gün</span>
+                  </button>
+                );
+              })}
+        </div>
+      )}
+    </Card>
+  );
+
+  if (isFullscreen) {
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-background/95 p-3 backdrop-blur-xs sm:p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tam ekran rota haritası"
+      >
+        {mapContent}
+      </div>
+    );
+  }
+
+  return mapContent;
+}

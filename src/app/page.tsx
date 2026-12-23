@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { MapWrapper } from "@/components/MapWrapper";
+import { Timeline } from "@/components/Timeline";
 import { TripForm } from "@/components/TripForm";
 import {
   Badge,
@@ -10,8 +12,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui";
-import { BUDGET_LABELS, PACE_LABELS } from "@/lib/format";
-import type { TripRequest } from "@/lib/schema";
+import { CATEGORY_LABELS, formatCurrencyTRY, formatDuration } from "@/lib/format";
+import { SAMPLE_IZMIT_PLAN, SAMPLE_IZMIT_REQUEST } from "@/lib/sample";
+import type { TripPlan, TripRequest } from "@/lib/schema";
+
+const LOADING_MESSAGES = [
+  "Şehir ve ilgi alanları analiz ediliyor...",
+  "Günlük bölgeler ve duraklar planlanıyor...",
+  "Saatler, mesafeler ve tahmini maliyetler hesaplanıyor...",
+];
 
 const features = [
   {
@@ -41,18 +50,89 @@ const steps = [
 ];
 
 export default function Home() {
-  const [lastRequest, setLastRequest] = useState<TripRequest | null>(null);
+  const [plan, setPlan] = useState<TripPlan | null>(null);
+  const [activeRequest, setActiveRequest] = useState<TripRequest | null>(null);
+  const [selectedDay, setSelectedDay] = useState<number>(1);
+  const [selectedStop, setSelectedStop] = useState<number | null>(null);
+  const [mobileTab, setMobileTab] = useState<"list" | "map">("list");
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [loadingStep, setLoadingStep] = useState<number>(0);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleTripSubmit = (request: TripRequest) => {
-    console.log("TripRequest:", request);
-    setLastRequest(request);
+  useEffect(() => {
+    if (!isLoading) return;
+
+    const interval = setInterval(() => {
+      setLoadingStep((prev) =>
+        prev < LOADING_MESSAGES.length - 1 ? prev + 1 : prev
+      );
+    }, 2800);
+
+    return () => clearInterval(interval);
+  }, [isLoading]);
+
+  const handleTripSubmit = async (request: TripRequest) => {
+    setIsLoading(true);
+    setLoadingStep(0);
+    setError(null);
+    setSelectedDay(1);
+    setSelectedStop(null);
+
+    try {
+      const response = await fetch("/api/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+
+      const data = (await response.json().catch(() => null)) as
+        | (TripPlan & { error?: string })
+        | { error?: string }
+        | null;
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error ?? "Rota oluşturulurken beklenmeyen bir hata oluştu."
+        );
+      }
+
+      if (!data || !("days" in data)) {
+        throw new Error("Sunucudan geçerli bir rota yanıtı alınamadı.");
+      }
+
+      setPlan(data);
+      setActiveRequest(request);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Rota oluşturulurken bir hata oluştu.";
+      setError(message);
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  const handleShowSample = () => {
+    setError(null);
+    setPlan(SAMPLE_IZMIT_PLAN);
+    setActiveRequest(SAMPLE_IZMIT_REQUEST);
+    setSelectedDay(1);
+    setSelectedStop(null);
+  };
+
+  const activeDayObj =
+    plan?.days.find((d) => d.day === selectedDay) ?? plan?.days[0] ?? null;
+  const activeStopObj =
+    activeDayObj && selectedStop !== null
+      ? activeDayObj.stops[selectedStop] ?? null
+      : null;
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-16 px-4 py-12 sm:px-6 sm:py-16">
       <section className="grid items-start gap-10 lg:grid-cols-12">
         <div className="flex flex-col items-start gap-5 lg:col-span-5">
-          <Badge variant="primary">Faz 3 · Akıllı Planlayıcı</Badge>
+          <Badge variant="primary">Akıllı Seyahat Planlayıcı</Badge>
           <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
             Seyahatinizi dakikalar içinde{" "}
             <span className="text-primary">akıllı rotalara</span> dönüştürün.
@@ -63,28 +143,189 @@ export default function Home() {
             duraklarını keşfedin.
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button
+              variant="outline"
+              onClick={handleShowSample}
+              disabled={isLoading}
+            >
+              Örnek planı göster
+            </Button>
             <a href="#ozellikler">
-              <Button variant="outline">Özellikleri İncele</Button>
-            </a>
-            <a href="#nasil-calisir">
-              <Button variant="ghost">Nasıl Çalışır?</Button>
+              <Button variant="ghost">Özellikleri İncele</Button>
             </a>
           </div>
         </div>
 
         <div className="flex flex-col gap-4 lg:col-span-7">
-          <TripForm onSubmit={handleTripSubmit} />
-          {lastRequest && (
-            <Card className="border-primary/40 bg-primary/5 p-4">
-              <p className="text-sm font-medium text-foreground">
-                Form verisi alındı ve konsola yazıldı:{" "}
-                <span className="text-primary">{lastRequest.city}</span> (
-                {lastRequest.days} gün, {lastRequest.people} kişi,{" "}
-                {BUDGET_LABELS[lastRequest.budget]},{" "}
-                {PACE_LABELS[lastRequest.pace]})
-              </p>
+          <TripForm onSubmit={handleTripSubmit} isSubmitting={isLoading} />
+
+          {error && (
+            <Card
+              role="alert"
+              className="border-danger/40 bg-danger/10 p-4 text-sm text-danger"
+            >
+              <p className="font-semibold">Rota oluşturulamadı</p>
+              <p className="mt-1">{error}</p>
             </Card>
           )}
+        </div>
+      </section>
+
+      {/* İki sütunlu zaman çizelgesi ve durak/harita alanı */}
+      <section id="rota-sonucu" className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+              Seyahat Zaman Çizelgesi
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Günlere göre sıralanmış duraklar, süreler ve tahmini maliyetler.
+            </p>
+          </div>
+          {!plan && !isLoading && (
+            <Button variant="outline" size="sm" onClick={handleShowSample}>
+              Örnek planı göster
+            </Button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 lg:hidden">
+          <div className="inline-flex w-full rounded-xl border border-border bg-surface-muted/60 p-1">
+            <button
+              type="button"
+              onClick={() => setMobileTab("list")}
+              className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                mobileTab === "list"
+                  ? "bg-surface text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Liste
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab("map")}
+              className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                mobileTab === "map"
+                  ? "bg-surface text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Harita
+            </button>
+          </div>
+        </div>
+
+        <div className="grid items-start gap-6 lg:grid-cols-12">
+          <div
+            className={
+              mobileTab === "list"
+                ? "lg:col-span-7"
+                : "hidden lg:block lg:col-span-7"
+            }
+          >
+            <Timeline
+              plan={plan}
+              people={activeRequest?.people ?? 2}
+              startDate={activeRequest?.startDate}
+              selectedDay={selectedDay}
+              selectedStop={selectedStop}
+              onSelectDay={(day) => {
+                setSelectedDay(day);
+                setSelectedStop(null);
+              }}
+              onSelectStop={setSelectedStop}
+              isLoading={isLoading}
+              loadingMessage={LOADING_MESSAGES[loadingStep]}
+              onShowSample={handleShowSample}
+            />
+          </div>
+
+          <div
+            className={
+              mobileTab === "map"
+                ? "flex flex-col gap-4 lg:sticky lg:top-20 lg:col-span-5"
+                : "hidden lg:sticky lg:top-20 lg:col-span-5 lg:flex lg:flex-col lg:gap-4"
+            }
+          >
+            <MapWrapper
+              plan={plan}
+              selectedDay={selectedDay}
+              selectedStop={selectedStop}
+              onSelectDay={(day) => {
+                setSelectedDay(day);
+                setSelectedStop(null);
+              }}
+              onSelectStop={setSelectedStop}
+            />
+
+            <Card className="flex flex-col gap-4 p-5 sm:p-6">
+              <div className="flex items-center justify-between border-b border-border pb-3">
+                <h3 className="text-base font-semibold text-foreground">
+                  Durak Özeti
+                </h3>
+                <Badge variant="default">
+                  {activeDayObj ? `${activeDayObj.day}. Gün` : "Hazır"}
+                </Badge>
+              </div>
+
+              {activeStopObj ? (
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="primary">
+                      {CATEGORY_LABELS[activeStopObj.category]}
+                    </Badge>
+                    <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+                      {activeStopObj.time} ·{" "}
+                      {formatDuration(activeStopObj.durationMin)}
+                    </span>
+                  </div>
+                  <h4 className="text-lg font-semibold text-foreground">
+                    {activeStopObj.name}
+                  </h4>
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    {activeStopObj.description}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface-muted/50 p-3 text-xs">
+                    <div>
+                      <span className="text-muted-foreground">Kişi başı:</span>
+                      <p className="font-semibold text-foreground">
+                        {activeStopObj.cost === 0
+                          ? "Ücretsiz"
+                          : formatCurrencyTRY(activeStopObj.cost)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">Koordinat:</span>
+                      <p className="font-semibold tabular-nums text-foreground">
+                        {activeStopObj.lat.toFixed(4)},{" "}
+                        {activeStopObj.lng.toFixed(4)}
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      `${activeStopObj.lat},${activeStopObj.lng}`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button variant="outline" className="w-full">
+                      Google Haritalar&apos;da aç
+                    </Button>
+                  </a>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border bg-surface-muted/30 p-6 text-center text-sm text-muted-foreground">
+                  <p>
+                    {plan
+                      ? "Detaylarını incelemek için zaman çizelgesinden bir durak kartına tıklayın."
+                      : "Bir rota oluşturduğunuzda veya örnek planı açtığınızda seçili durak özeti burada görüntülenir."}
+                  </p>
+                </div>
+              )}
+            </Card>
+          </div>
         </div>
       </section>
 

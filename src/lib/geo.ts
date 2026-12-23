@@ -76,3 +76,64 @@ export function filterOutlierStops(
 
   return { ...plan, days };
 }
+
+export interface StopTravelEstimate {
+  distanceKm: number;
+  mode: "walk" | "drive";
+  durationMin: number;
+  label: string;
+}
+
+/** Mesafeyi metre veya kilometre cinsinden Türkçe metne dönüştürür. */
+export function formatDistanceKm(km: number): string {
+  if (km < 1) {
+    return `${Math.max(10, Math.round(km * 1000))} m`;
+  }
+  return `${km.toFixed(1).replace(".", ",")} km`;
+}
+
+/** İki durak arasındaki kuş uçuşu mesafeyi ve tahmini yürüme/araç süresini hesaplar. */
+export function estimateTravelBetweenStops(
+  from: Pick<Stop, "lat" | "lng">,
+  to: Pick<Stop, "lat" | "lng">
+): StopTravelEstimate {
+  const distanceKm = haversineKm(from.lat, from.lng, to.lat, to.lng);
+  const isWalking = distanceKm <= 1.2;
+
+  if (isWalking) {
+    // Ortalama şehir içi yürüyüş hızı ~4.5 km/sa
+    const durationMin = Math.max(1, Math.round((distanceKm / 4.5) * 60));
+    return {
+      distanceKm,
+      mode: "walk",
+      durationMin,
+      label: `${formatDistanceKm(distanceKm)} · ~${durationMin} dk yürüyüş`,
+    };
+  }
+
+  // Ortalama şehir içi araç/toplu taşıma hızı ~25 km/sa
+  const durationMin = Math.max(3, Math.round((distanceKm / 25) * 60));
+  return {
+    distanceKm,
+    mode: "drive",
+    durationMin,
+    label: `${formatDistanceKm(distanceKm)} · ~${durationMin} dk araç`,
+  };
+}
+
+/** Bir gündeki ardışık duraklar arasındaki toplam mesafeyi (km) hesaplar. */
+export function calculateDayTotalDistanceKm(
+  stops: Pick<Stop, "lat" | "lng">[]
+): number {
+  if (stops.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < stops.length; i += 1) {
+    total += haversineKm(
+      stops[i - 1].lat,
+      stops[i - 1].lng,
+      stops[i].lat,
+      stops[i].lng
+    );
+  }
+  return total;
+}
