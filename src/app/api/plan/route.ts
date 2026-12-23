@@ -1,8 +1,24 @@
 import { NextResponse } from "next/server";
 import { GeminiApiError, generateTripPlan } from "@/lib/gemini";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { TripRequestSchema } from "@/lib/schema";
 
 export async function POST(request: Request) {
+  const ip = getClientIp(request);
+  const rate = checkRateLimit(ip);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          "Çok fazla istek gönderdiniz (dakikada en fazla 5 istek). Lütfen biraz sonra tekrar deneyin.",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSec) },
+      }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

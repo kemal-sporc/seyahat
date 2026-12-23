@@ -123,7 +123,9 @@ export default function Home() {
   );
 
   useEffect(() => {
-    setSavedTrips(loadSavedTrips());
+    queueMicrotask(() => {
+      setSavedTrips(loadSavedTrips());
+    });
 
     const hash = window.location.hash;
     if (hash.startsWith("#plan=")) {
@@ -149,20 +151,22 @@ export default function Home() {
   }, [plan]);
 
   useEffect(() => {
-    if (!packingStorageKey) {
-      setCheckedPackingIds({});
-      return;
-    }
-    try {
-      const raw = window.localStorage.getItem(packingStorageKey);
-      if (raw) {
-        setCheckedPackingIds(JSON.parse(raw) as Record<string, boolean>);
-      } else {
+    queueMicrotask(() => {
+      if (!packingStorageKey) {
+        setCheckedPackingIds({});
+        return;
+      }
+      try {
+        const raw = window.localStorage.getItem(packingStorageKey);
+        if (raw) {
+          setCheckedPackingIds(JSON.parse(raw) as Record<string, boolean>);
+        } else {
+          setCheckedPackingIds({});
+        }
+      } catch {
         setCheckedPackingIds({});
       }
-    } catch {
-      setCheckedPackingIds({});
-    }
+    });
   }, [packingStorageKey]);
 
   useEffect(() => {
