@@ -23,6 +23,10 @@ export interface TimelineProps {
   selectedStop: number | null;
   onSelectDay: (day: number) => void;
   onSelectStop: (stopIndex: number | null) => void;
+  onMoveStop?: (day: number, fromIndex: number, toIndex: number) => void;
+  onDeleteStop?: (day: number, stopIndex: number) => void;
+  canUndo?: boolean;
+  onUndo?: () => void;
   isLoading?: boolean;
   loadingMessage?: string;
   onShowSample?: () => void;
@@ -37,6 +41,10 @@ export function Timeline({
   selectedStop,
   onSelectDay,
   onSelectStop,
+  onMoveStop,
+  onDeleteStop,
+  canUndo = false,
+  onUndo,
   isLoading = false,
   loadingMessage = "Rota oluşturuluyor...",
   onShowSample,
@@ -170,35 +178,43 @@ export function Timeline({
         </span>
       </div>
 
-      {/* Gün sekmeleri */}
-      <div
-        role="tablist"
-        aria-label="Seyahat günleri"
-        className="flex flex-wrap gap-2"
-      >
-        {plan.days.map((day) => {
-          const isActive = day.day === activeDayPlan.day;
-          return (
-            <button
-              key={day.day}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => {
-                onSelectDay(day.day);
-                onSelectStop(null);
-                setSelectedCategory("all");
-              }}
-              className={`rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                isActive
-                  ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                  : "border-border bg-surface text-foreground hover:bg-surface-muted"
-              }`}
-            >
-              {day.day}. Gün
-            </button>
-          );
-        })}
+      {/* Gün sekmeleri ve geri alma */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Seyahat günleri"
+          className="flex flex-wrap gap-2"
+        >
+          {plan.days.map((day) => {
+            const isActive = day.day === activeDayPlan.day;
+            return (
+              <button
+                key={day.day}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  onSelectDay(day.day);
+                  onSelectStop(null);
+                  setSelectedCategory("all");
+                }}
+                className={`rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                  isActive
+                    ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                    : "border-border bg-surface text-foreground hover:bg-surface-muted"
+                }`}
+              >
+                {day.day}. Gün
+              </button>
+            );
+          })}
+        </div>
+
+        {canUndo && onUndo && (
+          <Button type="button" variant="outline" size="sm" onClick={onUndo}>
+            Son değişikliği geri al
+          </Button>
+        )}
       </div>
 
       {/* Kategori filtresi */}
@@ -251,6 +267,17 @@ export function Timeline({
         selectedStop={selectedStop}
         selectedCategory={selectedCategory}
         onSelectStop={(stopIndex) => onSelectStop(stopIndex)}
+        onMoveStop={
+          onMoveStop
+            ? (fromIndex, toIndex) =>
+                onMoveStop(activeDayPlan.day, fromIndex, toIndex)
+            : undefined
+        }
+        onDeleteStop={
+          onDeleteStop
+            ? (stopIndex) => onDeleteStop(activeDayPlan.day, stopIndex)
+            : undefined
+        }
       />
     </div>
   );

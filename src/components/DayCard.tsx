@@ -21,6 +21,8 @@ export interface DayCardProps {
   selectedStop: number | null;
   selectedCategory: StopCategory | "all";
   onSelectStop: (stopIndex: number) => void;
+  onMoveStop?: (fromIndex: number, toIndex: number) => void;
+  onDeleteStop?: (stopIndex: number) => void;
 }
 
 /** Tek bir günün özet bilgilerini ve dikey durak zaman çizelgesini gösterir. */
@@ -31,6 +33,8 @@ export function DayCard({
   selectedStop,
   selectedCategory,
   onSelectStop,
+  onMoveStop,
+  onDeleteStop,
 }: DayCardProps) {
   const dayDateLabel = formatDayDateTR(startDate, dayPlan.day);
   const totalDurationMin = dayPlan.stops.reduce(
@@ -118,6 +122,25 @@ export function DayCard({
                 isLast={visibleIndex === visibleStops.length - 1}
                 travelFromPrev={travelFromPrev}
                 onSelect={() => onSelectStop(originalIndex)}
+                canMoveUp={selectedCategory === "all" && originalIndex > 0}
+                canMoveDown={
+                  selectedCategory === "all" &&
+                  originalIndex < dayPlan.stops.length - 1
+                }
+                canDelete={dayPlan.stops.length > 1}
+                onMoveUp={
+                  onMoveStop
+                    ? () => onMoveStop(originalIndex, originalIndex - 1)
+                    : undefined
+                }
+                onMoveDown={
+                  onMoveStop
+                    ? () => onMoveStop(originalIndex, originalIndex + 1)
+                    : undefined
+                }
+                onDelete={
+                  onDeleteStop ? () => onDeleteStop(originalIndex) : undefined
+                }
               />
             );
           })}

@@ -2,7 +2,7 @@
 
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MapContainer,
   Marker,
@@ -90,12 +90,18 @@ interface MapControllerProps {
   positions: [number, number][];
   fitKey: string;
   isFullscreen: boolean;
+  selectedPosition: [number, number] | null;
+  selectedMarkerKey: string | null;
+  markerRefs: React.MutableRefObject<Record<string, L.Marker | null>>;
 }
 
 function MapController({
   positions,
   fitKey,
   isFullscreen,
+  selectedPosition,
+  selectedMarkerKey,
+  markerRefs,
 }: MapControllerProps) {
   const map = useMap();
 
@@ -118,7 +124,7 @@ function MapController({
   }, [map]);
 
   useEffect(() => {
-    if (positions.length === 0) return;
+    if (positions.length === 0 || selectedPosition !== null) return;
 
     const bounds = L.latLngBounds(positions);
     map.fitBounds(bounds, {
@@ -126,7 +132,25 @@ function MapController({
       maxZoom: 15,
       animate: true,
     });
-  }, [map, positions, fitKey]);
+  }, [map, positions, fitKey, selectedPosition]);
+
+  useEffect(() => {
+    if (!selectedPosition || !selectedMarkerKey) return;
+
+    map.flyTo(selectedPosition, Math.max(map.getZoom(), 15), {
+      animate: true,
+      duration: 0.7,
+    });
+
+    const timer = window.setTimeout(() => {
+      const marker = markerRefs.current[selectedMarkerKey];
+      if (marker) {
+        marker.openPopup();
+      }
+    }, 120);
+
+    return () => window.clearTimeout(timer);
+  }, [map, selectedPosition, selectedMarkerKey, markerRefs]);
 
   return null;
 }
@@ -142,6 +166,7 @@ export function MapView({
   const [viewMode, setViewMode] = useState<"day" | "all">("day");
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [fitCounter, setFitCounter] = useState<number>(0);
+  const markerRefs = useRef<Record<string, L.Marker | null>>({});
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -193,6 +218,29 @@ export function MapView({
   }, [visibleStops]);
 
   const fitKey = `${plan?.city ?? "none"}-${selectedDay}-${viewMode}-${fitCounter}`;
+
+  const selectedItem = useMemo(
+    () =>
+      selectedStop !== null
+        ? visibleStops.find(
+            (item) =>
+              item.day === selectedDay && item.stopIndex === selectedStop
+          ) ?? null
+        : null,
+    [visibleStops, selectedDay, selectedStop]
+  );
+
+  const selectedPosition = useMemo<[number, number] | null>(
+    () =>
+      selectedItem
+        ? [selectedItem.stop.lat, selectedItem.stop.lng]
+        : null,
+    [selectedItem]
+  );
+
+  const selectedMarkerKey = selectedItem
+    ? `${selectedItem.day}-${selectedItem.stopIndex}`
+    : null;
 
   const defaultCenter: [number, number] =
     allPositions[0] ?? [40.7654, 29.9408];
@@ -249,7 +297,10 @@ export function MapView({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setFitCounter((n) => n + 1)}
+              onClick={() => {
+                onSelectStop?.(null);
+                setFitCounter((n) => n + 1);
+              }}
               title="Rotayı haritaya sığdır"
             >
               Rotayı sığdır
@@ -302,6 +353,9 @@ export function MapView({
               positions={allPositions}
               fitKey={fitKey}
               isFullscreen={isFullscreen}
+              selectedPosition={selectedPosition}
+              selectedMarkerKey={selectedMarkerKey}
+              markerRefs={markerRefs}
             />
 
             {visibleDays.map((dayPlan) => {
@@ -330,10 +384,14 @@ export function MapView({
             {visibleStops.map(({ day, stopIndex, stop, color }) => {
               const isSelected =
                 day === selectedDay && selectedStop === stopIndex;
+              const markerKey = `${day}-${stopIndex}`;
 
               return (
                 <Marker
                   key={`marker-${day}-${stopIndex}-${stop.name}`}
+                  ref={(ref) => {
+                    markerRefs.current[markerKey] = ref;
+                  }}
                   position={[stop.lat, stop.lng]}
                   icon={createNumberedIcon(stopIndex + 1, color, isSelected)}
                   eventHandlers={{

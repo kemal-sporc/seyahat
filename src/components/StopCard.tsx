@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CATEGORY_COLORS, CATEGORY_LABELS, formatCurrencyTRY, formatDuration } from "@/lib/format";
 import type { StopTravelEstimate } from "@/lib/geo";
 import type { Stop, StopCategory } from "@/lib/schema";
@@ -13,6 +13,12 @@ export interface StopCardProps {
   isLast: boolean;
   travelFromPrev?: StopTravelEstimate | null;
   onSelect: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  onDelete?: () => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  canDelete?: boolean;
 }
 
 function CategoryIcon({ category }: { category: StopCategory }) {
@@ -70,8 +76,21 @@ export function StopCard({
   isLast,
   travelFromPrev,
   onSelect,
+  onMoveUp,
+  onMoveDown,
+  onDelete,
+  canMoveUp = false,
+  canMoveDown = false,
+  canDelete = false,
 }: StopCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isSelected && cardRef.current) {
+      cardRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [isSelected]);
   const categoryColor = CATEGORY_COLORS[stop.category];
   const categoryLabel = CATEGORY_LABELS[stop.category];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
@@ -122,6 +141,7 @@ export function StopCard({
       )}
 
       <div
+        ref={cardRef}
         role="button"
         tabIndex={0}
         onClick={() => {
@@ -137,7 +157,7 @@ export function StopCard({
         }}
         className={`group rounded-2xl border p-4 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
           isSelected
-            ? "border-primary bg-primary/5 shadow-sm"
+            ? "border-primary bg-primary/5 shadow-sm ring-2 ring-primary/25"
             : "border-border bg-surface hover:border-primary/40 hover:bg-surface-muted/40"
         }`}
       >
@@ -157,10 +177,61 @@ export function StopCard({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold tabular-nums text-foreground">
+          <div className="flex items-center gap-1.5">
+            <span className="mr-1 text-xs font-semibold tabular-nums text-foreground">
               {stop.cost === 0 ? "Ücretsiz" : formatCurrencyTRY(stop.cost)}
             </span>
+
+            {(onMoveUp || onMoveDown || onDelete) && (
+              <div
+                className="flex items-center gap-0.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {onMoveUp && (
+                  <button
+                    type="button"
+                    disabled={!canMoveUp}
+                    onClick={onMoveUp}
+                    aria-label="Durağı yukarı taşı"
+                    title="Yukarı taşı"
+                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
+                  >
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="m18 15-6-6-6 6" />
+                    </svg>
+                  </button>
+                )}
+                {onMoveDown && (
+                  <button
+                    type="button"
+                    disabled={!canMoveDown}
+                    onClick={onMoveDown}
+                    aria-label="Durağı aşağı taşı"
+                    title="Aşağı taşı"
+                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
+                  >
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                )}
+                {onDelete && (
+                  <button
+                    type="button"
+                    disabled={!canDelete}
+                    onClick={onDelete}
+                    aria-label="Durağı sil"
+                    title={canDelete ? "Durağı sil" : "Günde en az 1 durak kalmalıdır"}
+                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
+                  >
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            )}
+
             <svg
               className={`h-4 w-4 text-muted-foreground transition-transform ${
                 expanded ? "rotate-180" : ""

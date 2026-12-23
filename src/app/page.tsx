@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BudgetSummary } from "@/components/BudgetSummary";
 import { MapWrapper } from "@/components/MapWrapper";
 import { Timeline } from "@/components/Timeline";
 import { TripForm } from "@/components/TripForm";
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui";
 import { CATEGORY_LABELS, formatCurrencyTRY, formatDuration } from "@/lib/format";
 import { SAMPLE_IZMIT_PLAN, SAMPLE_IZMIT_REQUEST } from "@/lib/sample";
+import { moveStopInDay, removeStopFromDay } from "@/lib/schedule";
 import type { TripPlan, TripRequest } from "@/lib/schema";
 
 const LOADING_MESSAGES = [
@@ -51,6 +53,7 @@ const steps = [
 
 export default function Home() {
   const [plan, setPlan] = useState<TripPlan | null>(null);
+  const [undoStack, setUndoStack] = useState<TripPlan[]>([]);
   const [activeRequest, setActiveRequest] = useState<TripRequest | null>(null);
   const [selectedDay, setSelectedDay] = useState<number>(1);
   const [selectedStop, setSelectedStop] = useState<number | null>(null);
@@ -101,6 +104,7 @@ export default function Home() {
       }
 
       setPlan(data);
+      setUndoStack([]);
       setActiveRequest(request);
     } catch (err) {
       const message =
@@ -116,8 +120,53 @@ export default function Home() {
   const handleShowSample = () => {
     setError(null);
     setPlan(SAMPLE_IZMIT_PLAN);
+    setUndoStack([]);
     setActiveRequest(SAMPLE_IZMIT_REQUEST);
     setSelectedDay(1);
+    setSelectedStop(null);
+  };
+
+  const handleMoveStop = (day: number, fromIndex: number, toIndex: number) => {
+    if (!plan) return;
+    const people = activeRequest?.people ?? 2;
+    const nextPlan = moveStopInDay(plan, day, fromIndex, toIndex, people);
+    if (nextPlan === plan) return;
+
+    setUndoStack((prev) => [...prev, plan]);
+    setPlan(nextPlan);
+
+    if (selectedDay === day && selectedStop !== null) {
+      if (selectedStop === fromIndex) {
+        setSelectedStop(toIndex);
+      } else if (selectedStop === toIndex) {
+        setSelectedStop(fromIndex);
+      }
+    }
+  };
+
+  const handleDeleteStop = (day: number, stopIndex: number) => {
+    if (!plan) return;
+    const people = activeRequest?.people ?? 2;
+    const nextPlan = removeStopFromDay(plan, day, stopIndex, people);
+    if (nextPlan === plan) return;
+
+    setUndoStack((prev) => [...prev, plan]);
+    setPlan(nextPlan);
+
+    if (selectedDay === day && selectedStop !== null) {
+      if (selectedStop === stopIndex) {
+        setSelectedStop(null);
+      } else if (selectedStop > stopIndex) {
+        setSelectedStop(selectedStop - 1);
+      }
+    }
+  };
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setPlan(previous);
     setSelectedStop(null);
   };
 
@@ -235,6 +284,10 @@ export default function Home() {
                 setSelectedStop(null);
               }}
               onSelectStop={setSelectedStop}
+              onMoveStop={handleMoveStop}
+              onDeleteStop={handleDeleteStop}
+              canUndo={undoStack.length > 0}
+              onUndo={handleUndo}
               isLoading={isLoading}
               loadingMessage={LOADING_MESSAGES[loadingStep]}
               onShowSample={handleShowSample}
@@ -327,6 +380,17 @@ export default function Home() {
             </Card>
           </div>
         </div>
+
+        {plan && !isLoading && (
+          <BudgetSummary
+            plan={plan}
+            people={activeRequest?.people ?? 2}
+            onSelectStop={(day, stopIndex) => {
+              setSelectedDay(day);
+              setSelectedStop(stopIndex);
+            }}
+          />
+        )}
       </section>
 
       <section id="ozellikler" className="flex flex-col gap-6">
