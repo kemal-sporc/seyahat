@@ -74,6 +74,7 @@ export const RegenerateDayRequestSchema = z.object({
   day: z.number().int().min(1).max(5),
   excludedStopNames: z.array(z.string().trim().min(1)).default([]),
   currentArea: z.string().trim().optional(),
+  preferIndoor: z.boolean().optional(),
 });
 
 /** Tek bir durak için 3 alternatif öneri isteği şeması. */

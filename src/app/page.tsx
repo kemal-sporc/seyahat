@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { WeatherDay } from "@/app/api/weather/route";
 import { BudgetSummary } from "@/components/BudgetSummary";
 import { MapWrapper } from "@/components/MapWrapper";
 import { SavedTrips } from "@/components/SavedTrips";
 import { Timeline } from "@/components/Timeline";
 import { TripForm } from "@/components/TripForm";
+import { Weather } from "@/components/Weather";
 import {
   Badge,
   Button,
@@ -18,6 +20,12 @@ import {
   type ToastVariant,
 } from "@/components/ui";
 import { applyCostCalculations } from "@/lib/cost";
+import {
+  buildPackingItems,
+  buildTripIcs,
+  compressPlanToHash,
+  decompressPlanFromHash,
+} from "@/lib/export";
 import { CATEGORY_LABELS, formatCurrencyTRY, formatDuration } from "@/lib/format";
 import { SAMPLE_IZMIT_PLAN, SAMPLE_IZMIT_REQUEST } from "@/lib/sample";
 import { moveStopInDay, removeStopFromDay } from "@/lib/schedule";
@@ -94,6 +102,10 @@ export default function Home() {
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [weatherDays, setWeatherDays] = useState<WeatherDay[]>([]);
+  const [checkedPackingIds, setCheckedPackingIds] = useState<
+    Record<string, boolean>
+  >({});
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -112,7 +124,46 @@ export default function Home() {
 
   useEffect(() => {
     setSavedTrips(loadSavedTrips());
-  }, []);
+
+    const hash = window.location.hash;
+    if (hash.startsWith("#plan=")) {
+      decompressPlanFromHash(hash)
+        .then((restored) => {
+          if (!restored) return;
+          setPlan(restored.plan);
+          setActiveRequest(restored.request ?? null);
+          setUndoStack([]);
+          setSelectedDay(restored.plan.days[0]?.day ?? 1);
+          setSelectedStop(null);
+          addToast("Paylaşılan seyahat planı yüklendi.", "success");
+        })
+        .catch(() => {
+          addToast("Paylaşım bağlantısı çözümlenemedi.", "error");
+        });
+    }
+  }, [addToast]);
+
+  const packingStorageKey = useMemo(() => {
+    if (!plan) return null;
+    return `seyahat_valiz_${plan.city.trim().toLowerCase()}_${plan.days.length}`;
+  }, [plan]);
+
+  useEffect(() => {
+    if (!packingStorageKey) {
+      setCheckedPackingIds({});
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(packingStorageKey);
+      if (raw) {
+        setCheckedPackingIds(JSON.parse(raw) as Record<string, boolean>);
+      } else {
+        setCheckedPackingIds({});
+      }
+    } catch {
+      setCheckedPackingIds({});
+    }
+  }, [packingStorageKey]);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -236,7 +287,7 @@ export default function Home() {
     interests: [],
   });
 
-  const handleRegenerateDay = async (day: number) => {
+  const handleRegenerateDay = async (day: number, preferIndoor = false) => {
     if (!plan || regeneratingDay !== null) return;
     const requestPayload = activeRequest ?? buildFallbackRequest(plan);
     const currentDayObj = plan.days.find((d) => d.day === day);
@@ -256,6 +307,7 @@ export default function Home() {
           day,
           excludedStopNames,
           currentArea: currentDayObj?.area,
+          preferIndoor,
         }),
       });
 
@@ -284,7 +336,12 @@ export default function Home() {
       setUndoStack((prev) => [...prev, plan]);
       setPlan(nextPlan);
       setSelectedStop(null);
-      addToast(`${day}. gün başarıyla yenilendi.`, "success");
+      addToast(
+        `${day}. gün ${
+          preferIndoor ? "kapalı mekan ağırlıklı olarak " : ""
+        }başarıyla yenilendi.`,
+        "success"
+      );
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Gün yenilenemedi.";
@@ -480,6 +537,61 @@ export default function Home() {
     }
   };
 
+  const handleTogglePackingItem = (id: string) => {
+    setCheckedPackingIds((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      if (packingStorageKey) {
+        try {
+          window.localStorage.setItem(packingStorageKey, JSON.stringify(next));
+        } catch {
+          // Depolama doluysa sessizce yoksay
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleDownloadIcs = () => {
+    if (!plan) return;
+    const ics = buildTripIcs(plan, activeRequest?.startDate);
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safeCity = plan.city.toLowerCase().replace(/[^a-z0-9]+/gi, "-");
+    link.href = url;
+    link.download = `seyahat-${safeCity || "rota"}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    addToast("Takvim dosyası (.ics) indirildi.", "success");
+  };
+
+  const handleShareLink = async () => {
+    if (!plan) return;
+    try {
+      const hash = await compressPlanToHash({
+        plan,
+        request: activeRequest ?? undefined,
+      });
+      window.history.replaceState(null, "", hash);
+      const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        addToast("Paylaşım bağlantısı panoya kopyalandı.", "success");
+      } else {
+        addToast("Paylaşım bağlantısı adres çubuğuna eklendi.", "info");
+      }
+    } catch {
+      addToast("Paylaşım bağlantısı oluşturulamadı.", "error");
+    }
+  };
+
+  const packingItems = useMemo(() => {
+    if (!plan) return [];
+    return buildPackingItems(plan, activeRequest, weatherDays);
+  }, [plan, activeRequest, weatherDays]);
+
   const activeDayObj =
     plan?.days.find((d) => d.day === selectedDay) ?? plan?.days[0] ?? null;
   const activeStopObj =
@@ -489,7 +601,7 @@ export default function Home() {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-16 px-4 py-12 sm:px-6 sm:py-16">
-      <section className="grid items-start gap-10 lg:grid-cols-12">
+      <section className="no-print grid items-start gap-10 lg:grid-cols-12">
         <div className="flex flex-col items-start gap-5 lg:col-span-5">
           <Badge variant="primary">Akıllı Seyahat Planlayıcı</Badge>
           <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
@@ -546,9 +658,26 @@ export default function Home() {
               Örnek planı göster
             </Button>
           )}
+          {plan && !isLoading && (
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => window.print()}
+              >
+                Yazdır / PDF
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleDownloadIcs}>
+                Takvime Ekle (.ics)
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleShareLink}>
+                Paylaşım Linki
+              </Button>
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <div className="no-print flex items-center gap-2 lg:hidden">
           <div className="inline-flex w-full rounded-xl border border-border bg-surface-muted/60 p-1">
             <button
               type="button"
@@ -579,8 +708,8 @@ export default function Home() {
           <div
             className={
               mobileTab === "list"
-                ? "lg:col-span-7"
-                : "hidden lg:block lg:col-span-7"
+                ? "print-full-width lg:col-span-7"
+                : "print-full-width hidden lg:block lg:col-span-7"
             }
           >
             <Timeline
@@ -614,8 +743,8 @@ export default function Home() {
           <div
             className={
               mobileTab === "map"
-                ? "flex flex-col gap-4 lg:sticky lg:top-20 lg:col-span-5"
-                : "hidden lg:sticky lg:top-20 lg:col-span-5 lg:flex lg:flex-col lg:gap-4"
+                ? "no-print flex flex-col gap-4 lg:sticky lg:top-20 lg:col-span-5"
+                : "no-print hidden lg:sticky lg:top-20 lg:col-span-5 lg:flex lg:flex-col lg:gap-4"
             }
           >
             <MapWrapper
@@ -699,6 +828,16 @@ export default function Home() {
         </div>
 
         {plan && !isLoading && (
+          <Weather
+            city={plan.city}
+            daysCount={plan.days.length}
+            regeneratingDay={regeneratingDay}
+            onRegenerateIndoor={(day) => handleRegenerateDay(day, true)}
+            onWeatherChange={setWeatherDays}
+          />
+        )}
+
+        {plan && !isLoading && (
           <BudgetSummary
             plan={plan}
             people={activeRequest?.people ?? 2}
@@ -709,22 +848,84 @@ export default function Home() {
           />
         )}
 
-        <SavedTrips
-          trips={savedTrips}
-          activeTripId={activeTripId}
-          canSaveCurrent={Boolean(plan && !isLoading)}
-          onSaveCurrent={handleSaveCurrentTrip}
-          onLoadTrip={handleLoadSavedTrip}
-          onDeleteTrip={handleDeleteSavedTrip}
-          onRenameTrip={handleRenameSavedTrip}
-          onDuplicateTrip={handleDuplicateSavedTrip}
-          onExportAllJson={handleExportAllJson}
-          onExportSingleJson={handleExportSingleJson}
-          onImportJson={handleImportJson}
-        />
+        {plan && !isLoading && packingItems.length > 0 && (
+          <Card className="flex flex-col gap-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-semibold text-foreground">
+                  Valiz ve Hazırlık Listesi
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {plan.city} rotanızdaki duraklara ve hava durumuna göre özel
+                  öneriler.
+                </p>
+              </div>
+              <Badge variant="primary">
+                {
+                  packingItems.filter((item) => checkedPackingIds[item.id])
+                    .length
+                }{" "}
+                / {packingItems.length} hazır
+              </Badge>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {packingItems.map((item) => {
+                const checked = Boolean(checkedPackingIds[item.id]);
+                return (
+                  <label
+                    key={item.id}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
+                      checked
+                        ? "border-primary/40 bg-primary/5"
+                        : "border-border bg-surface-muted/30 hover:bg-surface-muted/60"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => handleTogglePackingItem(item.id)}
+                      className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+                    />
+                    <div className="flex flex-col gap-0.5">
+                      <span
+                        className={`text-sm font-medium ${
+                          checked
+                            ? "line-through text-muted-foreground"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {item.reason}
+                      </span>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </Card>
+        )}
+
+        <div className="no-print">
+          <SavedTrips
+            trips={savedTrips}
+            activeTripId={activeTripId}
+            canSaveCurrent={Boolean(plan && !isLoading)}
+            onSaveCurrent={handleSaveCurrentTrip}
+            onLoadTrip={handleLoadSavedTrip}
+            onDeleteTrip={handleDeleteSavedTrip}
+            onRenameTrip={handleRenameSavedTrip}
+            onDuplicateTrip={handleDuplicateSavedTrip}
+            onExportAllJson={handleExportAllJson}
+            onExportSingleJson={handleExportSingleJson}
+            onImportJson={handleImportJson}
+          />
+        </div>
       </section>
 
-      <section id="ozellikler" className="flex flex-col gap-6">
+      <section id="ozellikler" className="no-print flex flex-col gap-6">
         <div className="flex flex-col gap-2">
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">
             Öne Çıkan Özellikler
@@ -749,7 +950,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section id="nasil-calisir" className="flex flex-col gap-6">
+      <section id="nasil-calisir" className="no-print flex flex-col gap-6">
         <Card className="bg-surface-muted/60">
           <CardHeader>
             <CardTitle>Nasıl Çalışır?</CardTitle>

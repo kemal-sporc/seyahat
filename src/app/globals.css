@@ -108,3 +108,36 @@ body {
 .dark .leaflet-tile-pane {
   filter: brightness(0.85) contrast(1.06);
 }
+
+@media print {
+  :root,
+  .dark {
+    --background: #ffffff;
+    --foreground: #0f172a;
+    --surface: #ffffff;
+    --surface-muted: #f8fafc;
+    --border: #cbd5e1;
+    --muted-foreground: #475569;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-full-width {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+  }
+
+  article,
+  section > div > div {
+    break-inside: avoid;
+  }
+}
