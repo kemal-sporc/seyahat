@@ -191,8 +191,16 @@ export function TripForm({ onSubmit, isSubmitting = false }: TripFormProps) {
     const nextErrors: Record<string, string> = {};
 
     if (targetStep === 1) {
-      if (form.city.trim().length < 2) {
+      const trimmedCity = form.city.trim();
+      if (trimmedCity.length < 2) {
         nextErrors.city = "Lütfen en az 2 karakterlik bir şehir adı girin.";
+      } else if (trimmedCity.length > 80) {
+        nextErrors.city = "Şehir adı en fazla 80 karakter olabilir.";
+      } else if (
+        !/^[\p{L}\p{N}\s.,'’()-]+$/u.test(trimmedCity) ||
+        !/\p{L}/u.test(trimmedCity)
+      ) {
+        nextErrors.city = "Lütfen geçerli bir şehir adı girin.";
       }
       if (form.days < 1 || form.days > 5) {
         nextErrors.days = "Gün sayısı 1 ile 5 arasında olmalıdır.";

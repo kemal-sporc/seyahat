@@ -61,12 +61,16 @@ export async function POST(request: Request) {
     } catch (error) {
       if (error instanceof GeminiApiError) {
         return NextResponse.json(
-          { error: error.message },
+          { error: error.message, ...(error.code ? { code: error.code } : {}) },
           { status: error.status }
         );
       }
+      console.error("[POST /api/regenerate-day] Alternatif öneri hatası:", error);
       return NextResponse.json(
-        { error: "Alternatif duraklar önerilirken bir sunucu hatası oluştu." },
+        {
+          error: "Alternatif duraklar önerilirken bir sunucu hatası oluştu.",
+          code: "INTERNAL_SERVER_ERROR",
+        },
         { status: 500 }
       );
     }
@@ -90,12 +94,16 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof GeminiApiError) {
       return NextResponse.json(
-        { error: error.message },
+        { error: error.message, ...(error.code ? { code: error.code } : {}) },
         { status: error.status }
       );
     }
+    console.error("[POST /api/regenerate-day] Beklenmeyen sunucu hatası:", error);
     return NextResponse.json(
-      { error: "Gün yenilenirken beklenmeyen bir sunucu hatası oluştu." },
+      {
+        error: "Gün yenilenirken beklenmeyen bir sunucu hatası oluştu.",
+        code: "INTERNAL_SERVER_ERROR",
+      },
       { status: 500 }
     );
   }

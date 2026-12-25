@@ -48,20 +48,22 @@ export function Weather({
   const [loading, setLoading] = useState<boolean>(false);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function fetchWeather() {
       setLoading(true);
       try {
         const res = await fetch(
-          `/api/weather?city=${encodeURIComponent(city)}&days=${daysCount}`
+          `/api/weather?city=${encodeURIComponent(city)}&days=${daysCount}`,
+          { signal: controller.signal }
         );
         const json = (await res.json()) as WeatherResponse;
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setData(json);
         onWeatherChange?.(json.available ? json.days : []);
-      } catch {
-        if (cancelled) return;
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
         setData({
           available: false,
           city,
@@ -70,7 +72,7 @@ export function Weather({
         });
         onWeatherChange?.([]);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
@@ -79,7 +81,7 @@ export function Weather({
     }
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [city, daysCount, onWeatherChange]);
 

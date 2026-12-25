@@ -13,15 +13,25 @@ export const StopCategorySchema = z.enum([
 
 const TIME_24H_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_CITY_REGEX = /^[\p{L}\p{N}\s.,'’()-]+$/u;
 
 /** Kullanıcıdan gelen seyahat planı oluşturma isteği şeması. */
 export const TripRequestSchema = z.object({
-  city: z.string().trim().min(2, "Şehir adı en az 2 karakter olmalıdır."),
+  city: z
+    .string()
+    .trim()
+    .min(2, "Şehir adı en az 2 karakter olmalıdır.")
+    .max(80, "Şehir adı en fazla 80 karakter olabilir.")
+    .regex(SAFE_CITY_REGEX, "Şehir adı geçersiz karakterler içeriyor.")
+    .refine((val) => /\p{L}/u.test(val), "Şehir adı en az bir harf içermelidir."),
   days: z.number().int().min(1, "En az 1 gün seçilmelidir.").max(5, "En fazla 5 gün seçilebilir."),
   people: z.number().int().min(1, "En az 1 kişi olmalıdır.").max(10, "En fazla 10 kişi olabilir."),
   budget: BudgetLevelSchema,
   pace: PaceLevelSchema,
-  interests: z.array(z.string().trim().min(1)).default([]),
+  interests: z
+    .array(z.string().trim().min(1).max(40, "İlgi alanı en fazla 40 karakter olabilir."))
+    .max(15, "En fazla 15 ilgi alanı seçilebilir.")
+    .default([]),
   startDate: z
     .string()
     .regex(ISO_DATE_REGEX, "Başlangıç tarihi YYYY-AA-GG biçiminde olmalıdır.")
@@ -72,8 +82,8 @@ export const SavedTripSchema = z.object({
 export const RegenerateDayRequestSchema = z.object({
   request: TripRequestSchema,
   day: z.number().int().min(1).max(5),
-  excludedStopNames: z.array(z.string().trim().min(1)).default([]),
-  currentArea: z.string().trim().optional(),
+  excludedStopNames: z.array(z.string().trim().min(1).max(120)).max(60).default([]),
+  currentArea: z.string().trim().max(120).optional(),
   preferIndoor: z.boolean().optional(),
 });
 
@@ -82,9 +92,9 @@ export const SuggestAlternativesRequestSchema = z.object({
   mode: z.literal("alternatives"),
   request: TripRequestSchema,
   day: z.number().int().min(1).max(5),
-  area: z.string().trim().min(1),
+  area: z.string().trim().min(1).max(120),
   targetStop: StopSchema,
-  excludedStopNames: z.array(z.string().trim().min(1)).default([]),
+  excludedStopNames: z.array(z.string().trim().min(1).max(120)).max(60).default([]),
 });
 
 /** Durak alternatifleri yanıt şeması. */

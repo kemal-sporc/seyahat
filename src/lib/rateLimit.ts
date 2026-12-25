@@ -1,11 +1,24 @@
 const DEFAULT_LIMIT = 5;
 const DEFAULT_WINDOW_MS = 60_000;
+const MAX_STORE_SIZE = 1000;
 
 interface RateEntry {
   timestamps: number[];
 }
 
 const store = new Map<string, RateEntry>();
+
+function pruneExpiredEntries(cutoff: number): void {
+  if (store.size <= MAX_STORE_SIZE) return;
+  for (const [key, entry] of store.entries()) {
+    const active = entry.timestamps.filter((t) => t > cutoff);
+    if (active.length === 0) {
+      store.delete(key);
+    } else {
+      store.set(key, { timestamps: active });
+    }
+  }
+}
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -39,6 +52,7 @@ export function checkRateLimit(
 ): RateLimitResult {
   const entry = store.get(ip) ?? { timestamps: [] };
   const cutoff = now - windowMs;
+  pruneExpiredEntries(cutoff);
   const recent = entry.timestamps.filter((t) => t > cutoff);
 
   if (recent.length >= limit) {

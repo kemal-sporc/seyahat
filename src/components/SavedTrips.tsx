@@ -184,7 +184,7 @@ export function SavedTrips({
                 <div className="flex flex-col gap-2">
                   {isEditing ? (
                     <form
-                      className="flex items-center gap-2"
+                      className="flex flex-wrap items-center gap-2 sm:flex-nowrap"
                       onSubmit={(e) => {
                         e.preventDefault();
                         commitRename(trip.id);

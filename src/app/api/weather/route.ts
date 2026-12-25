@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
 export interface WeatherDay {
   date: string;
@@ -35,6 +36,20 @@ function describeWeatherCode(code: number): { label: string; isRainy: boolean } 
 }
 
 export async function GET(request: Request) {
+  const ip = getClientIp(request);
+  const rate = checkRateLimit(`weather:${ip}`, 20, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        available: false,
+        city: "",
+        days: [],
+        message: "Çok fazla hava durumu isteği gönderildi. Lütfen biraz bekleyin.",
+      } satisfies WeatherResponse,
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const city = searchParams.get("city")?.trim() ?? "";
   const rawDays = Number(searchParams.get("days") ?? "3");
@@ -42,7 +57,7 @@ export async function GET(request: Request) {
     ? Math.min(5, Math.max(1, Math.round(rawDays)))
     : 3;
 
-  if (city.length < 2) {
+  if (city.length < 2 || city.length > 80 || !/\p{L}/u.test(city)) {
     return NextResponse.json(
       {
         available: false,

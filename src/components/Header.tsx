@@ -8,24 +8,24 @@ export function Header() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link
           href="/"
-          className="flex items-center gap-2.5 font-semibold tracking-tight text-foreground"
+          className="flex items-center gap-2 whitespace-nowrap font-semibold tracking-tight text-foreground"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
             R
           </span>
-          <span>Akıllı Seyahat</span>
+          <span className="text-sm sm:text-base">Akıllı Seyahat</span>
         </Link>
 
-        <nav className="flex items-center gap-4 sm:gap-6">
+        <nav className="flex items-center gap-2.5 sm:gap-6">
           <Link
             href="/#ozellikler"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="hidden whitespace-nowrap text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-block"
           >
             Özellikler
           </Link>
           <Link
             href="/#nasil-calisir"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="hidden whitespace-nowrap text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-block"
           >
             Nasıl Çalışır?
           </Link>

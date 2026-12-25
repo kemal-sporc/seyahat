@@ -50,12 +50,16 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof GeminiApiError) {
       return NextResponse.json(
-        { error: error.message },
+        { error: error.message, ...(error.code ? { code: error.code } : {}) },
         { status: error.status }
       );
     }
+    console.error("[POST /api/plan] Beklenmeyen sunucu hatası:", error);
     return NextResponse.json(
-      { error: "Rota oluşturulurken beklenmeyen bir hata oluştu." },
+      {
+        error: "Rota oluşturulurken beklenmeyen bir hata oluştu.",
+        code: "INTERNAL_SERVER_ERROR",
+      },
       { status: 500 }
     );
   }

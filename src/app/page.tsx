@@ -46,6 +46,38 @@ import {
   saveTrip,
 } from "@/lib/storage";
 
+const CLIENT_REQUEST_TIMEOUT_MS = 65_000;
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  timeoutMs = CLIENT_REQUEST_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timerId = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(input, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error(
+        "İstek zaman aşımına uğradı. Sunucu yoğun olabilir, lütfen tekrar deneyin."
+      );
+    }
+    if (err instanceof TypeError) {
+      throw new Error(
+        "İnternet bağlantısı kurulamadı. Lütfen ağ bağlantınızı kontrol edip tekrar deneyin."
+      );
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timerId);
+  }
+}
+
 const LOADING_MESSAGES = [
   "Şehir ve ilgi alanları analiz ediliyor...",
   "Günlük bölgeler ve duraklar planlanıyor...",
@@ -189,7 +221,7 @@ export default function Home() {
     setSelectedStop(null);
 
     try {
-      const response = await fetch("/api/plan", {
+      const response = await fetchWithTimeout("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
@@ -303,7 +335,7 @@ export default function Home() {
     setStopAlternatives(null);
 
     try {
-      const response = await fetch("/api/regenerate-day", {
+      const response = await fetchWithTimeout("/api/regenerate-day", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -369,7 +401,7 @@ export default function Home() {
     setSuggestingStop({ day, stopIndex });
 
     try {
-      const response = await fetch("/api/regenerate-day", {
+      const response = await fetchWithTimeout("/api/regenerate-day", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

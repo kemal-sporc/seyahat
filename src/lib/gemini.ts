@@ -24,11 +24,13 @@ const planCache = new Map<string, { plan: TripPlan; expiresAt: number }>();
 
 export class GeminiApiError extends Error {
   status: number;
+  code?: string;
 
-  constructor(message: string, status = 500) {
+  constructor(message: string, status = 500, code?: string) {
     super(message);
     this.name = "GeminiApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -77,10 +79,16 @@ function extractStatusCode(error: unknown): number | null {
   if (typeof errObj.status === "number") return errObj.status;
   if (typeof errObj.code === "number") return errObj.code;
   if (typeof errObj.message === "string") {
-    if (errObj.message.includes("429")) return 429;
-    if (errObj.message.includes("503")) return 503;
+    const match = errObj.message.match(/\b(400|401|403|404|429|500|502|503|504)\b/);
+    if (match) return Number(match[1]);
   }
   return null;
+}
+
+function extractErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  return "Bilinmeyen hata";
 }
 
 function isTimeoutError(error: unknown): boolean {
@@ -116,27 +124,59 @@ async function callGeminiWithTimeout(
     },
   });
 
+  let timerId: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(() => {
+    timerId = setTimeout(() => {
       reject(
         new GeminiApiError(
           "Yapay zekâ yanıtı 60 saniye içinde alınamadı (zaman aşımı).",
-          504
+          504,
+          "GEMINI_TIMEOUT"
         )
       );
     }, REQUEST_TIMEOUT_MS);
   });
 
-  const response = await Promise.race([callPromise, timeoutPromise]);
-  const text = response.text;
-  if (!text) {
-    throw new GeminiApiError("Yapay zekâ boş yanıt döndürdü.", 502);
+  try {
+    const response = await Promise.race([callPromise, timeoutPromise]);
+    const text = response.text;
+    if (!text) {
+      throw new GeminiApiError("Yapay zekâ boş yanıt döndürdü.", 502);
+    }
+    return text;
+  } finally {
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+    }
   }
-  return text;
+}
+
+/**
+ * AI yanıtındaki olası markdown kod bloklarını (```json ... ```) temizler
+ * ve güvenli şekilde JSON olarak ayrıştırır.
+ */
+function safeJsonParse(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  const withoutFences = trimmed
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(withoutFences);
+  } catch (firstError) {
+    const firstBrace = withoutFences.indexOf("{");
+    const lastBrace = withoutFences.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      const sliced = withoutFences.slice(firstBrace, lastBrace + 1);
+      return JSON.parse(sliced);
+    }
+    throw firstError;
+  }
 }
 
 function parseAndValidate<T>(rawText: string, schema: z.ZodType<T>): T {
-  const parsedJson: unknown = JSON.parse(rawText);
+  const parsedJson: unknown = safeJsonParse(rawText);
   const validated = schema.safeParse(parsedJson);
   if (!validated.success) {
     throw new Error(
@@ -183,14 +223,26 @@ async function callGeminiStructured<T>(
         throw error;
       }
 
-      if (isTimeoutError(error)) {
+      const status = extractStatusCode(error);
+
+      if (isTimeoutError(error) || status === 504) {
+        console.error("[Gemini] Zaman aşımı hatası (504):", extractErrorMessage(error));
         throw new GeminiApiError(
-          "Yapay zekâ yanıtı zaman aşımına uğradı (60 sn).",
-          504
+          "Yapay zekâ yanıtı zaman aşımına uğradı. Lütfen tekrar deneyin.",
+          504,
+          "GEMINI_TIMEOUT"
         );
       }
 
-      const status = extractStatusCode(error);
+      if (status === 500 || status === 502) {
+        console.error(`[Gemini] Sunucu hatası (${status}):`, extractErrorMessage(error));
+        throw new GeminiApiError(
+          "Yapay zekâ servisinde geçici bir hata oluştu. Lütfen biraz sonra tekrar deneyin.",
+          502,
+          "GEMINI_UPSTREAM_ERROR"
+        );
+      }
+
       if ((status === 429 || status === 503) && rateLimitRetriesRemaining > 0) {
         rateLimitRetriesRemaining -= 1;
         await sleep(1500 * attempt);
@@ -198,16 +250,47 @@ async function callGeminiStructured<T>(
       }
 
       if (status === 429) {
+        console.error("[Gemini] Kota hatası (429):", extractErrorMessage(error));
         throw new GeminiApiError(
           "Yapay zekâ kullanım kotası doldu. Lütfen biraz sonra tekrar deneyin.",
-          429
+          429,
+          "GEMINI_RATE_LIMIT"
         );
       }
 
       if (status === 503) {
+        console.error("[Gemini] Servis yoğun (503):", extractErrorMessage(error));
         throw new GeminiApiError(
           "Yapay zekâ servisi şu anda yoğun. Lütfen daha sonra tekrar deneyin.",
-          503
+          503,
+          "GEMINI_UNAVAILABLE"
+        );
+      }
+
+      if (status === 404) {
+        console.error(`[Gemini] Model bulunamadı (404, model=${model}):`, extractErrorMessage(error));
+        throw new GeminiApiError(
+          `Yapay zekâ modeli (${model}) bulunamadı veya artık desteklenmiyor. Lütfen GEMINI_MODEL ayarını güncelleyin.`,
+          502,
+          "GEMINI_MODEL_NOT_FOUND"
+        );
+      }
+
+      if (status === 401 || status === 403) {
+        console.error(`[Gemini] Yetkilendirme hatası (${status}):`, extractErrorMessage(error));
+        throw new GeminiApiError(
+          "Yapay zekâ API anahtarı geçersiz veya yetkisiz. Lütfen GEMINI_API_KEY ayarını kontrol edin.",
+          502,
+          "GEMINI_AUTH_ERROR"
+        );
+      }
+
+      if (status === 400) {
+        console.error("[Gemini] Geçersiz istek (400):", extractErrorMessage(error));
+        throw new GeminiApiError(
+          "Yapay zekâ servisine gönderilen istek geçersiz.",
+          502,
+          "GEMINI_BAD_REQUEST"
         );
       }
 
@@ -217,20 +300,28 @@ async function callGeminiStructured<T>(
           error.message.startsWith("Şema doğrulama hatası:"));
 
       if (isParseOrSchemaError && schemaRetriesRemaining > 0) {
+        console.warn("[Gemini] JSON/Şema doğrulama hatası, yeniden deneniyor:", extractErrorMessage(error));
         schemaRetriesRemaining -= 1;
         continue;
       }
 
       if (isParseOrSchemaError) {
+        console.error("[Gemini] JSON/Şema doğrulama başarısız:", extractErrorMessage(error));
         throw new GeminiApiError(
           "Yapay zekâdan beklenen formatta geçerli bir rota alınamadı.",
-          502
+          502,
+          "GEMINI_INVALID_OUTPUT"
         );
       }
 
+      const detail = extractErrorMessage(error);
+      console.error("[Gemini] Beklenmeyen hata:", error);
+      const devSuffix =
+        process.env.NODE_ENV !== "production" ? ` (${detail})` : "";
       throw new GeminiApiError(
-        "Rota oluşturulurken beklenmeyen bir sunucu hatası oluştu.",
-        500
+        `Rota oluşturulurken beklenmeyen bir sunucu hatası oluştu.${devSuffix}`,
+        500,
+        "GEMINI_UNKNOWN_ERROR"
       );
     }
   }
