@@ -61,12 +61,49 @@ export const DayPlanSchema = z.object({
   stops: z.array(StopSchema).min(1, "Her günde en az 1 durak olmalıdır."),
 });
 
+/** Bütçe ve kişi sayısına göre akıllı otel önerisi şeması. */
+export const HotelRecommendationSchema = z.object({
+  name: z.string().trim().min(1, "Otel adı boş olamaz."),
+  stars: z.number().int().min(1).max(5),
+  pricePerNightRange: z.string().trim().min(1, "Fiyat aralığı boş olamaz."),
+  capacityNote: z.string().trim().min(1, "Kişi kapasitesi açıklaması boş olamaz."),
+  budgetFitNote: z.string().trim().min(1, "Bütçe uyumu açıklaması boş olamaz."),
+  area: z.string().trim().min(1, "Konum/bölge bilgisi boş olamaz."),
+  description: z.string().trim().min(1, "Otel açıklaması boş olamaz."),
+});
+
+/** Tarihi ve kültürel duraklar için dijital tur rehberi şeması. */
+export const HistoricalGuideSchema = z.object({
+  stopName: z.string().trim().min(1, "Durak adı boş olamaz."),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  builtBy: z.string().trim().min(1, "Yapan kişi/medeniyet bilgisi boş olamaz."),
+  civilizations: z.string().trim().min(1, "Medeniyetler bilgisi boş olamaz."),
+  historicalSignificance: z.string().trim().min(1, "Tarihi önem bilgisi boş olamaz."),
+  legendOrStory: z.string().trim().min(1, "Efsane veya hikaye bilgisi boş olamaz."),
+});
+
+/** Bölgesel lezzet ve gastronomi mekanı önerisi şeması. */
+export const LocalFoodSchema = z.object({
+  name: z.string().trim().min(1, "Yemek/lezzet adı boş olamaz."),
+  dish: z.string().trim().min(1, "Ne yenmeli bilgisi boş olamaz."),
+  venue: z.string().trim().min(1, "Mekan/semt bilgisi boş olamaz."),
+  priceLevel: z.string().trim().min(1, "Fiyat düzeyi boş olamaz."),
+  description: z.string().trim().min(1, "Açıklama boş olamaz."),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+});
+
 /** API yanıtı ve uygulama içi tam seyahat planı şeması. */
 export const TripPlanSchema = z.object({
   city: z.string().trim().min(1, "Şehir adı boş olamaz."),
   currency: z.literal("TRY"),
   totalCost: z.number().min(0),
   days: z.array(DayPlanSchema).min(1).max(5),
+  hotels: z.array(HotelRecommendationSchema).optional(),
+  historicalGuides: z.array(HistoricalGuideSchema).optional(),
+  localFoods: z.array(LocalFoodSchema).optional(),
+  localTips: z.array(z.string().trim().min(1)).optional(),
 });
 
 /** Tarayıcıda (localStorage) saklanan kayıtlı plan şeması. */
@@ -102,6 +139,30 @@ export const StopAlternativesResponseSchema = z.object({
   alternatives: z.array(StopSchema).min(1).max(3),
 });
 
+/** Detaylı Tur Rehberi ("Rehber Köşesi") istek şeması. */
+export const GuideDetailRequestSchema = z.object({
+  city: z.string().trim().min(2, "Şehir adı en az 2 karakter olmalıdır.").max(80),
+  stopName: z.string().trim().min(1, "Durak adı boş olamaz.").max(160),
+  category: StopCategorySchema.optional(),
+  shortDescription: z.string().trim().max(500).optional(),
+});
+
+/** Detaylı Tur Rehberi ("Rehber Köşesi") yanıt şeması. */
+export const GuideDetailResponseSchema = z.object({
+  stopName: z.string().trim().min(1),
+  city: z.string().trim().min(1),
+  subtitle: z.string().trim().min(1),
+  introduction: z.string().trim().min(1),
+  historicalJourney: z.string().trim().min(1),
+  legendOrStory: z.string().trim().min(1),
+  guideTips: z.object({
+    mustSee: z.string().trim().min(1),
+    bestTime: z.string().trim().min(1),
+    funFact: z.string().trim().min(1),
+  }),
+  readingTimeMin: z.number().int().min(1).max(15).optional(),
+});
+
 export type BudgetLevel = z.infer<typeof BudgetLevelSchema>;
 export type PaceLevel = z.infer<typeof PaceLevelSchema>;
 export type StopCategory = z.infer<typeof StopCategorySchema>;
@@ -109,6 +170,11 @@ export type TripRequest = z.infer<typeof TripRequestSchema>;
 export type Stop = z.infer<typeof StopSchema>;
 export type DayPlan = z.infer<typeof DayPlanSchema>;
 export type TripPlan = z.infer<typeof TripPlanSchema>;
+export type HotelRecommendation = z.infer<typeof HotelRecommendationSchema>;
+export type HistoricalGuide = z.infer<typeof HistoricalGuideSchema>;
+export type LocalFood = z.infer<typeof LocalFoodSchema>;
 export type SavedTrip = z.infer<typeof SavedTripSchema>;
 export type RegenerateDayRequest = z.infer<typeof RegenerateDayRequestSchema>;
 export type SuggestAlternativesRequest = z.infer<typeof SuggestAlternativesRequestSchema>;
+export type GuideDetailRequest = z.infer<typeof GuideDetailRequestSchema>;
+export type GuideDetailResponse = z.infer<typeof GuideDetailResponseSchema>;

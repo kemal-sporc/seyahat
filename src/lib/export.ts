@@ -271,19 +271,34 @@ export function buildPackingItems(
     });
   }
 
-  if (minTemp !== null && minTemp <= 12) {
+  if (minTemp !== null && minTemp <= 10) {
     items.push({
       id: "warm-layer",
-      label: "Kalın mont veya hırka",
+      label: "Kalın mont, kazak veya termal katman",
       reason: `En düşük ${minTemp}°C tahmini`,
+    });
+  } else if (minTemp !== null && minTemp <= 17) {
+    items.push({
+      id: "light-jacket",
+      label: "İnce ceket veya hırka",
+      reason: `${plan.city} akşamları serin olabilir (${minTemp}°C)`,
+    });
+  } else if (weatherDays.length === 0) {
+    items.push({
+      id: "light-jacket",
+      label: "İnce ceket veya mevsimlik hırka",
+      reason: "Akşam serinliğine karşı önlem",
     });
   }
 
-  if (maxTemp !== null && maxTemp >= 24) {
+  if (maxTemp === null || maxTemp >= 20) {
     items.push({
       id: "sun-gear",
       label: "Güneş gözlüğü, şapka ve güneş kremi",
-      reason: `En yüksek ${maxTemp}°C tahmini`,
+      reason:
+        maxTemp !== null
+          ? `En yüksek ${maxTemp}°C tahmini`
+          : "Gündüz açık hava yürüyüşleri",
     });
   }
 

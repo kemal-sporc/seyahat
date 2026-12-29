@@ -204,6 +204,117 @@ const rawSamplePlan: TripPlan = {
       ],
     },
   ],
+  hotels: [
+    {
+      name: "Ramada Plaza by Wyndham İzmit",
+      stars: 5,
+      pricePerNightRange: "3.800 - 4.900 TRY / gece",
+      capacityNote: "2 kişi rahat konaklayabilirsiniz",
+      budgetFitNote: "Orta-Üst bütçe için ideal",
+      area: "Yahyakaptan / Merkez",
+      description:
+        "Merkezi konumu, spa olanakları ve kahvaltı dahil geniş odalarıyla konforlu konaklama.",
+    },
+    {
+      name: "Wes Hotel İzmit",
+      stars: 4,
+      pricePerNightRange: "2.400 - 3.200 TRY / gece",
+      capacityNote: "2 kişi rahat konaklayabilirsiniz",
+      budgetFitNote: "Bütçenize uygun",
+      area: "İzmit Merkez / Fethiye",
+      description:
+        "Tarihî çarşıya ve Saat Kulesi'ne yürüme mesafesinde modern şehir oteli.",
+    },
+    {
+      name: "La Flora House Hotel",
+      stars: 3,
+      pricePerNightRange: "1.800 - 2.450 TRY / gece",
+      capacityNote: "2 kişi rahat konaklayabilirsiniz",
+      budgetFitNote: "Ekonomik ve merkezi",
+      area: "Körfez / Seka Park Yakını",
+      description:
+        "Sahil yürüyüş yoluna yakın, samimi atmosferli ve fiyat/performans odaklı butik otel.",
+    },
+  ],
+  historicalGuides: [
+    {
+      stopName: "İzmit Saat Kulesi ve Kasr-ı Hümayun",
+      lat: 40.7639,
+      lng: 29.9178,
+      builtBy:
+        "Sultan II. Abdülhamid'in tahta çıkışının 25. yılı anısına 1902 yılında İzmit Mutasarrıfı Musa Kazım Bey tarafından yaptırılmıştır; mimarı Vedat Tek'tir.",
+      civilizations:
+        "Bölge tarih boyunca Bitinya, Roma (Nikomedia), Bizans, Selçuklu ve Osmanlı medeniyetlerine ev sahipliği yapmıştır.",
+      historicalSignificance:
+        "Kasr-ı Hümayun, İstanbul dışında inşa edilen tek Osmanlı saray/av köşküdür; Gazi Mustafa Kemal Atatürk'ün 1923'te ilk basın toplantısını düzenlediği yer olarak Cumhuriyet tarihinde de özel bir öneme sahiptir.",
+      legendOrStory:
+        "Rivayete göre saat kulesinin taşları Hereke ve Tavşancıl ocaklarından özenle seçilmiş, dört cephesindeki saatler aynı anda İzmit Körfezi'nden gelen gemilere zamanı göstermesi için senkronize edilmiştir.",
+    },
+    {
+      stopName: "Seka Kağıt Müzesi",
+      lat: 40.7586,
+      lng: 29.9041,
+      builtBy:
+        "Cumhuriyet'in ilk sanayi hamlelerinden biri olarak 1934'te temeli atılmış, 1936 yılında üretime geçmiştir.",
+      civilizations:
+        "Erken Cumhuriyet Dönemi endüstri mirası olarak modern Türkiye'nin kültür ve sanayi tarihinde yer alır.",
+      historicalSignificance:
+        "Türkiye'de yerli kâğıt üretiminin başladığı ilk fabrika olup, günümüzde Avrupa'nın en büyük kâğıt müzelerinden biri olarak ziyaretçilerini ağırlamaktadır.",
+      legendOrStory:
+        "Fabrikada üretilen ilk kâğıdın 18 Nisan 1936'da çıkmasıyla Türkiye basınında 'kendi kâğıdımızı kendimiz üretiyoruz' manşetleri atılmış, o günün anısı müzedeki ilk bobin sergisinde yaşatılmaktadır.",
+    },
+    {
+      stopName: "Gayret Gemi Müzesi",
+      lat: 40.7595,
+      lng: 29.9146,
+      builtBy:
+        "1946 yılında ABD'de inşa edilmiş, 1973'te Türk Deniz Kuvvetleri'ne katılarak TCG Gayret adını almıştır.",
+      civilizations:
+        "Soğuk Savaş ve Modern Türkiye Denizcilik Tarihi mirası.",
+      historicalSignificance:
+        "1997 yılında müze gemiye dönüştürülen TCG Gayret, ziyaretçilerin bir savaş gemisinin köprüüstü, makine dairesi ve yaşam alanlarını birebir deneyimlemesini sağlar.",
+      legendOrStory:
+        "Gemi, görev yılları boyunca Akdeniz ve Karadeniz'de pek çok uluslararası tatbikatta sancak göstermiş, emekli olduktan sonra İzmit halkının talebiyle körfezin kalıcı simgelerinden birine dönüşmüştür.",
+    },
+  ],
+  localFoods: [
+    {
+      name: "İzmit Pişmaniyesi & Çekme Helva",
+      dish: "Taze çekilmiş sade ve kakaolu pişmaniye, saray helvası",
+      venue: "İzmit Pişmaniyeciler Çarşısı (Fethiye / Merkez)",
+      priceLevel: "120 - 250 TRY / kutu",
+      description:
+        "Şehrin simgesi haline gelen ince tel tel pişmaniyeyi sıcak ve taze olarak tadabileceğiniz geleneksel çarşı.",
+      lat: 40.7675,
+      lng: 29.9268,
+    },
+    {
+      name: "Kandıra Yoğurdu & Mancarlı Pide",
+      dish: "Kandıra manda yoğurdu, mancarlı pide ve köy kahvaltısı",
+      venue: "Tarihî Fevziye Çevresi & Çarşı Lokantaları",
+      priceLevel: "250 - 400 TRY / kişi",
+      description:
+        "Kocaeli mutfağının öne çıkan yabani otlu mancarlı pidesi ve kıvamlı Kandıra yoğurdu eşliğinde doyurucu öğün.",
+      lat: 40.7658,
+      lng: 29.921,
+    },
+    {
+      name: "Körfez Taze Balık & Izgara",
+      dish: "Mevsimine göre mezgit, tekir, lüfer tava ve salata",
+      venue: "Seka Park & Marina Sahil Restoranları",
+      priceLevel: "400 - 650 TRY / kişi",
+      description:
+        "Marmara kıyısında deniz havası eşliğinde günlük taze balık çeşitlerini deneyebileceğiniz sahil durakları.",
+      lat: 40.7568,
+      lng: 29.9082,
+    },
+  ],
+  localTips: [
+    "İzmit merkezdeki Saat Kulesi, Kasr-ı Hümayun ve Fethiye Caddesi birbirine yürüme mesafesindedir; toplu taşımaya gerek kalmadan yürüyerek gezebilirsiniz.",
+    "Seka Park ve Plajyolu yönüne gitmek için Akçaray tramvay hattını (Kentkart veya temassız kredi kartı ile) hızlı ve ekonomik biçimde kullanabilirsiniz.",
+    "Ormanya ve Yuvacık rotası şehir merkezine araçla yaklaşık 25-30 dakika uzaklıktadır; sabah erken saatlerde gitmek otopark ve yürüyüş konforu sağlar.",
+    "Seka Kağıt Müzesi ve Gayret Gemi Müzesi için pazartesi günleri kapalı olma durumunu gitmeden önce kontrol edin.",
+  ],
 };
 
 export const SAMPLE_IZMIT_PLAN: TripPlan = applyCostCalculations(

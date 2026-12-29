@@ -3,9 +3,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { WeatherDay } from "@/app/api/weather/route";
 import { BudgetSummary } from "@/components/BudgetSummary";
+import { EmergencyAndTips } from "@/components/EmergencyAndTips";
+import { ExpenseTracker } from "@/components/ExpenseTracker";
+import { GuideDetailDrawer } from "@/components/GuideDetailDrawer";
+import { HotelRecommendations } from "@/components/HotelRecommendations";
+import { LocalFoodGuide } from "@/components/LocalFoodGuide";
 import { MapWrapper } from "@/components/MapWrapper";
+import { PackingChecklist } from "@/components/PackingChecklist";
 import { SavedTrips } from "@/components/SavedTrips";
 import { Timeline } from "@/components/Timeline";
+import { TourGuide } from "@/components/TourGuide";
 import { TripForm } from "@/components/TripForm";
 import { Weather } from "@/components/Weather";
 import {
@@ -21,18 +28,20 @@ import {
 } from "@/components/ui";
 import { applyCostCalculations } from "@/lib/cost";
 import {
-  buildPackingItems,
   buildTripIcs,
   compressPlanToHash,
   decompressPlanFromHash,
 } from "@/lib/export";
 import { CATEGORY_LABELS, formatCurrencyTRY, formatDuration } from "@/lib/format";
+import { haversineKm } from "@/lib/geo";
 import { SAMPLE_IZMIT_PLAN, SAMPLE_IZMIT_REQUEST } from "@/lib/sample";
 import { moveStopInDay, removeStopFromDay } from "@/lib/schedule";
 import type {
   DayPlan,
+  GuideDetailResponse,
   SavedTrip,
   Stop,
+  StopCategory,
   TripPlan,
   TripRequest,
 } from "@/lib/schema";
@@ -41,8 +50,11 @@ import {
   duplicateSavedTrip,
   exportSavedTripsJson,
   importSavedTripsJson,
+  loadGuideDetailsCache,
   loadSavedTrips,
+  makeGuideDetailCacheKey,
   renameSavedTrip,
+  saveGuideDetailToCache,
   saveTrip,
 } from "@/lib/storage";
 
@@ -115,6 +127,97 @@ export default function Home() {
   const [plan, setPlan] = useState<TripPlan | null>(null);
   const [undoStack, setUndoStack] = useState<TripPlan[]>([]);
   const [activeRequest, setActiveRequest] = useState<TripRequest | null>(null);
+  const [guideDetailsCache, setGuideDetailsCache] = useState<
+    Record<string, GuideDetailResponse>
+  >({});
+  const [guideDrawerTarget, setGuideDrawerTarget] = useState<{
+    city: string;
+    stopName: string;
+    category?: StopCategory;
+    shortDescription?: string;
+  } | null>(null);
+  const [isGuideDetailLoading, setIsGuideDetailLoading] = useState(false);
+  const [guideDetailError, setGuideDetailError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setGuideDetailsCache(loadGuideDetailsCache());
+  }, []);
+
+  const fetchGuideDetail = useCallback(
+    async (target: {
+      city: string;
+      stopName: string;
+      category?: StopCategory;
+      shortDescription?: string;
+    }) => {
+      const cacheKey = makeGuideDetailCacheKey(target.city, target.stopName);
+      if (guideDetailsCache[cacheKey]) {
+        setGuideDetailError(null);
+        setIsGuideDetailLoading(false);
+        return;
+      }
+
+      setIsGuideDetailLoading(true);
+      setGuideDetailError(null);
+
+      try {
+        const res = await fetchWithTimeout("/api/guide-detail", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            city: target.city,
+            stopName: target.stopName,
+            ...(target.category ? { category: target.category } : {}),
+            ...(target.shortDescription
+              ? { shortDescription: target.shortDescription }
+              : {}),
+          }),
+        });
+
+        const payload = (await res.json().catch(() => null)) as
+          | GuideDetailResponse
+          | { error?: string }
+          | null;
+
+        if (!res.ok) {
+          const message =
+            payload && "error" in payload && payload.error
+              ? payload.error
+              : "Detaylı rehber şu anda alınamadı. Lütfen tekrar deneyin.";
+          throw new Error(message);
+        }
+
+        const detail = payload as GuideDetailResponse;
+        saveGuideDetailToCache(detail);
+        setGuideDetailsCache((prev) => ({
+          ...prev,
+          [cacheKey]: detail,
+        }));
+      } catch (err) {
+        setGuideDetailError(
+          err instanceof Error
+            ? err.message
+            : "Detaylı rehber yüklenirken beklenmeyen bir hata oluştu."
+        );
+      } finally {
+        setIsGuideDetailLoading(false);
+      }
+    },
+    [guideDetailsCache]
+  );
+
+  const handleOpenGuideDetail = useCallback(
+    (target: {
+      city: string;
+      stopName: string;
+      category?: StopCategory;
+      shortDescription?: string;
+    }) => {
+      setGuideDrawerTarget(target);
+      void fetchGuideDetail(target);
+    },
+    [fetchGuideDetail]
+  );
   const [selectedDay, setSelectedDay] = useState<number>(1);
   const [selectedStop, setSelectedStop] = useState<number | null>(null);
   const [mobileTab, setMobileTab] = useState<"list" | "map">("list");
@@ -135,9 +238,12 @@ export default function Home() {
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [weatherDays, setWeatherDays] = useState<WeatherDay[]>([]);
-  const [checkedPackingIds, setCheckedPackingIds] = useState<
-    Record<string, boolean>
-  >({});
+  const [userLocation, setUserLocation] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -153,6 +259,54 @@ export default function Home() {
     },
     [dismissToast]
   );
+
+  const requestUserLocation = useCallback(() => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      setLocationError(
+        "Tarayıcınız konum servislerini desteklemiyor."
+      );
+      return;
+    }
+
+    setIsLocating(true);
+    setLocationError(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const coords = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        };
+        setUserLocation(coords);
+        setIsLocating(false);
+
+        const nearbyGuide = plan?.historicalGuides?.find(
+          (g) => haversineKm(coords.lat, coords.lng, g.lat, g.lng) <= 1.5
+        );
+        if (nearbyGuide) {
+          addToast(
+            `Şu an ${nearbyGuide.stopName} yakınındasınız, tarihçesini dinleyin/okuyun.`,
+            "info"
+          );
+        } else {
+          addToast("Konumunuz harita ve rehber için güncellendi.", "success");
+        }
+      },
+      (geoError) => {
+        setIsLocating(false);
+        if (geoError.code === geoError.PERMISSION_DENIED) {
+          setLocationError(
+            "Konum izni reddedildi. Navigasyon ve yakın yer uyarıları için tarayıcıdan konum izni verin."
+          );
+        } else {
+          setLocationError(
+            "Konum bilgisi alınamadı. Lütfen konum servislerinizi kontrol edin."
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
+    );
+  }, [addToast, plan]);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -176,30 +330,6 @@ export default function Home() {
         });
     }
   }, [addToast]);
-
-  const packingStorageKey = useMemo(() => {
-    if (!plan) return null;
-    return `seyahat_valiz_${plan.city.trim().toLowerCase()}_${plan.days.length}`;
-  }, [plan]);
-
-  useEffect(() => {
-    queueMicrotask(() => {
-      if (!packingStorageKey) {
-        setCheckedPackingIds({});
-        return;
-      }
-      try {
-        const raw = window.localStorage.getItem(packingStorageKey);
-        if (raw) {
-          setCheckedPackingIds(JSON.parse(raw) as Record<string, boolean>);
-        } else {
-          setCheckedPackingIds({});
-        }
-      } catch {
-        setCheckedPackingIds({});
-      }
-    });
-  }, [packingStorageKey]);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -573,20 +703,6 @@ export default function Home() {
     }
   };
 
-  const handleTogglePackingItem = (id: string) => {
-    setCheckedPackingIds((prev) => {
-      const next = { ...prev, [id]: !prev[id] };
-      if (packingStorageKey) {
-        try {
-          window.localStorage.setItem(packingStorageKey, JSON.stringify(next));
-        } catch {
-          // Depolama doluysa sessizce yoksay
-        }
-      }
-      return next;
-    });
-  };
-
   const handleDownloadIcs = () => {
     if (!plan) return;
     const ics = buildTripIcs(plan, activeRequest?.startDate);
@@ -623,11 +739,6 @@ export default function Home() {
     }
   };
 
-  const packingItems = useMemo(() => {
-    if (!plan) return [];
-    return buildPackingItems(plan, activeRequest, weatherDays);
-  }, [plan, activeRequest, weatherDays]);
-
   const activeDayObj =
     plan?.days.find((d) => d.day === selectedDay) ?? plan?.days[0] ?? null;
   const activeStopObj =
@@ -637,44 +748,82 @@ export default function Home() {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-16 px-4 py-12 sm:px-6 sm:py-16">
-      <section className="no-print grid items-start gap-10 lg:grid-cols-12">
-        <div className="flex flex-col items-start gap-5 lg:col-span-5">
-          <Badge variant="primary">Akıllı Seyahat Planlayıcı</Badge>
-          <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
-            Seyahatinizi dakikalar içinde{" "}
-            <span className="text-primary">akıllı rotalara</span> dönüştürün.
-          </h1>
-          <p className="text-base leading-relaxed text-muted-foreground">
-            İlgi alanlarınıza, bütçenize ve temponuza göre hazırlanmış günlük
-            gezi programları ile hem zamandan kazanın hem de şehrin en özel
-            duraklarını keşfedin.
-          </p>
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Button
-              variant="outline"
-              onClick={handleShowSample}
-              disabled={isLoading}
-            >
-              Örnek planı göster
-            </Button>
-            <a href="#ozellikler">
-              <Button variant="ghost">Özellikleri İncele</Button>
-            </a>
+      <section className="no-print rounded-3xl border border-border/80 bg-gradient-to-br from-surface via-surface to-surface-muted/60 p-6 shadow-sm sm:p-8 lg:p-10">
+        <div className="grid items-start gap-10 lg:grid-cols-12">
+          <div className="flex flex-col items-start gap-6 lg:col-span-5 lg:pt-2">
+            <Badge variant="primary">
+              Kurumsal Seyahat &amp; Dijital Rehberlik Platformu
+            </Badge>
+            <h1 className="text-3xl font-bold leading-[1.18] tracking-normal text-foreground sm:text-4xl lg:text-[2.6rem]">
+              Seyahatinizi dakikalar içinde{" "}
+              <span className="text-primary">planlı ve güvenli rotalara</span>{" "}
+              dönüştürün.
+            </h1>
+            <p className="text-base leading-relaxed text-muted-foreground">
+              Gideceğiniz şehre, kişi sayısına ve bütçe düzeyinize uygun günlük
+              gezi programları, konaklama önerileri ve konum bazlı dijital tur
+              rehberi ile seyahatinizi baştan sona profesyonelce yönetin.
+            </p>
+
+            <ul className="grid w-full gap-2.5 text-sm text-foreground">
+              <li className="flex items-center gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </span>
+                <span>Saatlik optimize edilmiş rota ve canlı navigasyon</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </span>
+                <span>Kişi sayısı ve bütçeye özel akıllı otel önerileri</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </span>
+                <span>Tarihi duraklar için sesli dijital tur rehberi</span>
+              </li>
+            </ul>
+
+            <div className="flex w-full flex-wrap items-center gap-3 pt-1">
+              <Button
+                variant="outline"
+                size="md"
+                className="min-w-[168px]"
+                onClick={handleShowSample}
+                disabled={isLoading}
+              >
+                Örnek planı göster
+              </Button>
+              <a
+                href="#ozellikler"
+                className="inline-flex h-10 min-w-[168px] items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              >
+                Özellikleri İncele
+              </a>
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-col gap-4 lg:col-span-7">
-          <TripForm onSubmit={handleTripSubmit} isSubmitting={isLoading} />
+          <div className="flex flex-col gap-4 lg:col-span-7">
+            <TripForm onSubmit={handleTripSubmit} isSubmitting={isLoading} />
 
-          {error && (
-            <Card
-              role="alert"
-              className="border-danger/40 bg-danger/10 p-4 text-sm text-danger"
-            >
-              <p className="font-semibold">Rota oluşturulamadı</p>
-              <p className="mt-1">{error}</p>
-            </Card>
-          )}
+            {error && (
+              <Card
+                role="alert"
+                className="border-danger/40 bg-danger/10 p-4 text-sm text-danger"
+              >
+                <p className="font-semibold">Rota oluşturulamadı</p>
+                <p className="mt-1">{error}</p>
+              </Card>
+            )}
+          </div>
         </div>
       </section>
 
@@ -768,6 +917,17 @@ export default function Home() {
               stopAlternatives={stopAlternatives}
               onSelectAlternative={handleSelectAlternative}
               onDismissAlternatives={() => setStopAlternatives(null)}
+              onOpenGuideDetail={
+                plan
+                  ? (stop) =>
+                      handleOpenGuideDetail({
+                        city: plan.city,
+                        stopName: stop.name,
+                        category: stop.category,
+                        shortDescription: stop.description,
+                      })
+                  : undefined
+              }
               canUndo={undoStack.length > 0}
               onUndo={handleUndo}
               isLoading={isLoading}
@@ -792,6 +952,10 @@ export default function Home() {
                 setSelectedStop(null);
               }}
               onSelectStop={setSelectedStop}
+              userLocation={userLocation}
+              isLocating={isLocating}
+              locationError={locationError}
+              onRequestLocation={requestUserLocation}
             />
 
             <Card className="flex flex-col gap-4 p-5 sm:p-6">
@@ -867,6 +1031,7 @@ export default function Home() {
           <Weather
             city={plan.city}
             daysCount={plan.days.length}
+            startDate={activeRequest?.startDate}
             regeneratingDay={regeneratingDay}
             onRegenerateIndoor={(day) => handleRegenerateDay(day, true)}
             onWeatherChange={setWeatherDays}
@@ -884,64 +1049,59 @@ export default function Home() {
           />
         )}
 
-        {plan && !isLoading && packingItems.length > 0 && (
-          <Card className="flex flex-col gap-4 p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-lg font-semibold text-foreground">
-                  Valiz ve Hazırlık Listesi
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  {plan.city} rotanızdaki duraklara ve hava durumuna göre özel
-                  öneriler.
-                </p>
-              </div>
-              <Badge variant="primary">
-                {
-                  packingItems.filter((item) => checkedPackingIds[item.id])
-                    .length
-                }{" "}
-                / {packingItems.length} hazır
-              </Badge>
-            </div>
+        {plan && !isLoading && (
+          <ExpenseTracker
+            plan={plan}
+            people={activeRequest?.people ?? 2}
+            budget={activeRequest?.budget ?? "orta"}
+          />
+        )}
 
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              {packingItems.map((item) => {
-                const checked = Boolean(checkedPackingIds[item.id]);
-                return (
-                  <label
-                    key={item.id}
-                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
-                      checked
-                        ? "border-primary/40 bg-primary/5"
-                        : "border-border bg-surface-muted/30 hover:bg-surface-muted/60"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => handleTogglePackingItem(item.id)}
-                      className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
-                    />
-                    <div className="flex flex-col gap-0.5">
-                      <span
-                        className={`text-sm font-medium ${
-                          checked
-                            ? "line-through text-muted-foreground"
-                            : "text-foreground"
-                        }`}
-                      >
-                        {item.label}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {item.reason}
-                      </span>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
-          </Card>
+        {plan && !isLoading && (
+          <LocalFoodGuide
+            city={plan.city}
+            budget={activeRequest?.budget ?? "orta"}
+            foods={plan.localFoods}
+          />
+        )}
+
+        {plan && !isLoading && (
+          <HotelRecommendations
+            city={plan.city}
+            people={activeRequest?.people ?? 2}
+            budget={activeRequest?.budget ?? "orta"}
+            hotels={plan.hotels}
+          />
+        )}
+
+        {plan && !isLoading && (
+          <TourGuide
+            city={plan.city}
+            guides={plan.historicalGuides}
+            userLocation={userLocation}
+            isLocating={isLocating}
+            onRequestLocation={requestUserLocation}
+            onOpenGuideDetail={(stopName, shortDescription) =>
+              handleOpenGuideDetail({
+                city: plan.city,
+                stopName,
+                category: "tarih",
+                shortDescription,
+              })
+            }
+          />
+        )}
+
+        {plan && !isLoading && (
+          <PackingChecklist
+            plan={plan}
+            request={activeRequest}
+            weatherDays={weatherDays}
+          />
+        )}
+
+        {plan && !isLoading && (
+          <EmergencyAndTips city={plan.city} localTips={plan.localTips} />
         )}
 
         <div className="no-print">
@@ -1009,6 +1169,30 @@ export default function Home() {
           </ol>
         </Card>
       </section>
+
+      <GuideDetailDrawer
+        isOpen={guideDrawerTarget !== null}
+        city={guideDrawerTarget?.city ?? ""}
+        stopName={guideDrawerTarget?.stopName ?? ""}
+        detail={
+          guideDrawerTarget
+            ? guideDetailsCache[
+                makeGuideDetailCacheKey(
+                  guideDrawerTarget.city,
+                  guideDrawerTarget.stopName
+                )
+              ] ?? null
+            : null
+        }
+        isLoading={isGuideDetailLoading}
+        error={guideDetailError}
+        onClose={() => setGuideDrawerTarget(null)}
+        onRetry={() => {
+          if (guideDrawerTarget) {
+            void fetchGuideDetail(guideDrawerTarget);
+          }
+        }}
+      />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>

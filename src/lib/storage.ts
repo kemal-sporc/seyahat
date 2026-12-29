@@ -1,12 +1,16 @@
 import { z } from "zod";
 import {
+  GuideDetailResponseSchema,
   SavedTripSchema,
+  type GuideDetailResponse,
   type SavedTrip,
   type TripPlan,
   type TripRequest,
 } from "./schema";
 
 const STORAGE_KEY = "seyahat_saved_trips_v1";
+const GUIDE_CACHE_KEY = "seyahat_guide_details_v1";
+const MAX_GUIDE_CACHE_ENTRIES = 50;
 
 function createTripId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -199,4 +203,54 @@ export function importSavedTripsJson(jsonText: string): {
     addedCount: normalized.length,
     trips: nextTrips,
   };
+}
+
+/** Detaylı rehber önbelleği için normalize edilmiş anahtar üretir. */
+export function makeGuideDetailCacheKey(city: string, stopName: string): string {
+  return `${city.trim().toLocaleLowerCase("tr-TR")}::${stopName.trim().toLocaleLowerCase("tr-TR")}`;
+}
+
+/** localStorage'dan önbelleğe alınmış detaylı tur rehberlerini okur. */
+export function loadGuideDetailsCache(): Record<string, GuideDetailResponse> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(GUIDE_CACHE_KEY);
+    if (!raw) return {};
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+
+    const result: Record<string, GuideDetailResponse> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      const validated = GuideDetailResponseSchema.safeParse(value);
+      if (validated.success) {
+        result[key] = validated.data;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+/** Tek bir durağın detaylı tur rehberini localStorage önbelleğine kaydeder. */
+export function saveGuideDetailToCache(detail: GuideDetailResponse): void {
+  if (typeof window === "undefined") return;
+  try {
+    const current = loadGuideDetailsCache();
+    const key = makeGuideDetailCacheKey(detail.city, detail.stopName);
+    const entries = Object.entries(current).filter(([k]) => k !== key);
+    if (entries.length >= MAX_GUIDE_CACHE_ENTRIES) {
+      entries.splice(0, entries.length - MAX_GUIDE_CACHE_ENTRIES + 1);
+    }
+    const nextCache: Record<string, GuideDetailResponse> = {
+      ...Object.fromEntries(entries),
+      [key]: detail,
+    };
+    window.localStorage.setItem(GUIDE_CACHE_KEY, JSON.stringify(nextCache));
+  } catch {
+    // Önbellek yazma hatası uygulama akışını bozmamalıdır.
+  }
 }

@@ -26,10 +26,10 @@ const POPULAR_CITIES = [
   "İzmir",
   "Antalya",
   "Kapadokya",
-  "İzmit",
-  "Trabzon",
-  "Muğla",
-  "Ankara",
+  "Van",
+  "Diyarbakır",
+  "Gaziantep",
+  "Kastamonu",
 ];
 
 const BUDGET_OPTIONS: Array<{
@@ -304,7 +304,9 @@ export function TripForm({ onSubmit, isSubmitting = false }: TripFormProps) {
             {STEP_TITLES[step - 1]}
           </span>
         </div>
-        <CardTitle className="mt-1">Seyahat Planını Oluştur</CardTitle>
+        <CardTitle className="mt-1 text-xl font-bold tracking-normal">
+          Seyahat Planını Oluştur
+        </CardTitle>
         <CardDescription>
           Tercihlerini seç, sana özel günlük rota ve bütçe planını hazırlayalım.
         </CardDescription>
@@ -368,32 +370,38 @@ export function TripForm({ onSubmit, isSubmitting = false }: TripFormProps) {
                 error={errors.city}
                 required
               />
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-muted-foreground">Popüler:</span>
-                {POPULAR_CITIES.map((city) => {
-                  const selected = form.city.trim().toLowerCase() === city.toLowerCase();
-                  return (
-                    <button
-                      key={city}
-                      type="button"
-                      onClick={() => {
-                        setForm((prev) => ({ ...prev, city }));
-                        setErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.city;
-                          return copy;
-                        });
-                      }}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                        selected
-                          ? "border-primary bg-primary/15 text-primary"
-                          : "border-border bg-surface-muted text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {city}
-                    </button>
-                  );
-                })}
+              <div className="mt-3 flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Popüler Rotalar
+                </span>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {POPULAR_CITIES.map((city) => {
+                    const selected =
+                      form.city.trim().toLowerCase() === city.toLowerCase();
+                    return (
+                      <button
+                        key={city}
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, city }));
+                          setErrors((prev) => {
+                            const copy = { ...prev };
+                            delete copy.city;
+                            return copy;
+                          });
+                        }}
+                        className={`truncate rounded-lg border px-2.5 py-1.5 text-center text-xs font-medium transition-colors cursor-pointer ${
+                          selected
+                            ? "border-primary bg-primary/15 text-primary shadow-xs"
+                            : "border-border bg-surface-muted/70 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                        }`}
+                        title={city}
+                      >
+                        {city}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

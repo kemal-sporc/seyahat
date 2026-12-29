@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { CATEGORY_COLORS, CATEGORY_LABELS, formatCurrencyTRY, formatDuration } from "@/lib/format";
 import type { StopTravelEstimate } from "@/lib/geo";
+import { usePlacePhotos } from "@/lib/placePhotos";
 import type { Stop, StopCategory } from "@/lib/schema";
 
 export interface StopCardProps {
   stop: Stop;
+  city?: string;
   index: number;
   people: number;
   isSelected: boolean;
@@ -18,6 +21,7 @@ export interface StopCardProps {
   onDelete?: () => void;
   onSuggestAlternatives?: () => void;
   isSuggestingAlternatives?: boolean;
+  onOpenGuideDetail?: () => void;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   canDelete?: boolean;
@@ -72,6 +76,7 @@ function CategoryIcon({ category }: { category: StopCategory }) {
 /** Tek bir rota durağını dikey zaman çizgisi düğümü ve açılır detaylarıyla gösterir. */
 export function StopCard({
   stop,
+  city = "",
   index,
   people,
   isSelected,
@@ -83,12 +88,27 @@ export function StopCard({
   onDelete,
   onSuggestAlternatives,
   isSuggestingAlternatives = false,
+  onOpenGuideDetail,
   canMoveUp = false,
   canMoveDown = false,
   canDelete = false,
 }: StopCardProps) {
+  const isCulturalOrHistorical =
+    stop.category === "tarih" ||
+    stop.category === "sanat" ||
+    stop.category === "doga";
   const [isExpanded, setIsExpanded] = useState(false);
+  const [thumbBroken, setThumbBroken] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const { photos, isLoading: isPhotosLoading } = usePlacePhotos(
+    stop.name,
+    city
+  );
+
+  useEffect(() => {
+    setThumbBroken(false);
+  }, [stop.name, city]);
 
   useEffect(() => {
     if (isSelected && cardRef.current) {
@@ -251,17 +271,98 @@ export function StopCard({
           </div>
         </div>
 
-        <h4 className="mt-2 text-base font-semibold text-foreground">
-          {stop.name}
-        </h4>
+        <div className="mt-2.5 flex items-start gap-3.5">
+          {/* Mekan önizleme fotoğrafı / skeleton / kategori placeholder */}
+          <div className="flex shrink-0 flex-col items-center gap-1">
+            <div className="relative h-16 w-16 overflow-hidden rounded-xl border border-border bg-surface-muted sm:h-20 sm:w-20">
+              {isPhotosLoading ? (
+                <div
+                  className="h-full w-full animate-pulse bg-surface-muted"
+                  aria-hidden="true"
+                />
+              ) : photos.length > 0 && !thumbBroken ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightboxOpen(true);
+                  }}
+                  aria-label={`${stop.name} fotoğraflarını büyüt`}
+                  title="Fotoğrafları büyüt"
+                  className="group/thumb relative h-full w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photos[0].thumbUrl}
+                    alt={photos[0].alt}
+                    loading="lazy"
+                    onError={() => setThumbBroken(true)}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover/thumb:scale-105"
+                  />
+                  {photos.length > 1 && (
+                    <span className="absolute right-1 bottom-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white backdrop-blur-xs">
+                      +{photos.length - 1}
+                    </span>
+                  )}
+                </button>
+              ) : (
+                <div
+                  className={`flex h-full w-full flex-col items-center justify-center gap-1 p-1 text-center ${categoryColor.badgeClass}`}
+                  aria-label={`${stop.name} - ${categoryLabel}`}
+                >
+                  <CategoryIcon category={stop.category} />
+                  <span className="text-[10px] font-medium leading-tight">
+                    {categoryLabel}
+                  </span>
+                </div>
+              )}
+            </div>
+            {!isPhotosLoading && photos.length > 0 && !thumbBroken && (
+              <span className="max-w-16 truncate text-[10px] text-muted-foreground sm:max-w-20">
+                {photos[0].source}
+              </span>
+            )}
+          </div>
 
-        <p
-          className={`mt-1 text-sm leading-relaxed text-muted-foreground ${
-            expanded ? "" : "line-clamp-2"
-          }`}
-        >
-          {stop.description}
-        </p>
+          <div className="min-w-0 flex-1">
+            <h4 className="text-base font-semibold text-foreground">
+              {stop.name}
+            </h4>
+
+            <p
+              className={`mt-1 text-sm leading-relaxed text-muted-foreground ${
+                expanded ? "" : "line-clamp-2"
+              }`}
+            >
+              {stop.description}
+            </p>
+          </div>
+        </div>
+
+        {onOpenGuideDetail && isCulturalOrHistorical && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenGuideDetail();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/8 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:border-primary/60 hover:bg-primary/15 cursor-pointer"
+            >
+              <svg
+                className="h-3.5 w-3.5 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+              </svg>
+              Detaylı Tarihçe &amp; Efsane
+            </button>
+          </div>
+        )}
 
         {expanded && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
@@ -319,6 +420,14 @@ export function StopCard({
           </div>
         )}
       </div>
+
+      <PhotoLightbox
+        isOpen={lightboxOpen}
+        photos={photos}
+        initialIndex={0}
+        title={stop.name}
+        onClose={() => setLightboxOpen(false)}
+      />
     </div>
   );
 }

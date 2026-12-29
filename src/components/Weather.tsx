@@ -7,6 +7,7 @@ import { Badge, Button, Card } from "@/components/ui";
 interface WeatherProps {
   city: string;
   daysCount: number;
+  startDate?: string;
   regeneratingDay: number | null;
   onRegenerateIndoor: (day: number) => void;
   onWeatherChange?: (days: WeatherDay[]) => void;
@@ -40,6 +41,7 @@ function formatShortDate(isoDate: string): string {
 export function Weather({
   city,
   daysCount,
+  startDate,
   regeneratingDay,
   onRegenerateIndoor,
   onWeatherChange,
@@ -53,8 +55,9 @@ export function Weather({
     async function fetchWeather() {
       setLoading(true);
       try {
+        const dateParam = startDate ? `&startDate=${encodeURIComponent(startDate)}` : "";
         const res = await fetch(
-          `/api/weather?city=${encodeURIComponent(city)}&days=${daysCount}`,
+          `/api/weather?city=${encodeURIComponent(city)}&days=${daysCount}${dateParam}`,
           { signal: controller.signal }
         );
         const json = (await res.json()) as WeatherResponse;
@@ -83,7 +86,7 @@ export function Weather({
     return () => {
       controller.abort();
     };
-  }, [city, daysCount, onWeatherChange]);
+  }, [city, daysCount, startDate, onWeatherChange]);
 
   if (loading) {
     return (
@@ -129,8 +132,11 @@ export function Weather({
             Hava Durumu Tahmini
           </h3>
           <p className="text-xs text-muted-foreground">
-            {data.resolvedName ?? data.city} için bugünden itibaren {data.days.length}{" "}
-            günlük Open-Meteo tahmini
+            {data.resolvedName ?? data.city} için{" "}
+            {data.isDateFallback
+              ? `seçilen tarih 14 günlük tahmin aralığı dışında olduğundan güncel ${data.days.length} günlük`
+              : `${data.days.length} günlük`}{" "}
+            Open-Meteo tahmini
           </p>
         </div>
         <Badge variant={rainyDays.length > 0 ? "warning" : "accent"}>

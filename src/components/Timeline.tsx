@@ -32,6 +32,7 @@ export interface TimelineProps {
   stopAlternatives?: { day: number; stopIndex: number; options: Stop[] } | null;
   onSelectAlternative?: (day: number, stopIndex: number, stop: Stop) => void;
   onDismissAlternatives?: () => void;
+  onOpenGuideDetail?: (stop: Stop) => void;
   canUndo?: boolean;
   onUndo?: () => void;
   isLoading?: boolean;
@@ -57,6 +58,7 @@ export function Timeline({
   stopAlternatives = null,
   onSelectAlternative,
   onDismissAlternatives,
+  onOpenGuideDetail,
   canUndo = false,
   onUndo,
   isLoading = false,
@@ -276,6 +278,7 @@ export function Timeline({
       {/* Aktif gün kartı */}
       <DayCard
         dayPlan={activeDayPlan}
+        city={plan.city}
         people={people}
         startDate={startDate}
         selectedStop={selectedStop}
@@ -323,6 +326,7 @@ export function Timeline({
             : undefined
         }
         onDismissAlternatives={onDismissAlternatives}
+        onOpenGuideDetail={onOpenGuideDetail}
       />
     </div>
   );

@@ -17,6 +17,7 @@ import type { DayPlan, Stop, StopCategory } from "@/lib/schema";
 
 export interface DayCardProps {
   dayPlan: DayPlan;
+  city?: string;
   people: number;
   startDate?: string;
   selectedStop: number | null;
@@ -31,11 +32,13 @@ export interface DayCardProps {
   stopAlternatives?: { stopIndex: number; options: Stop[] } | null;
   onSelectAlternative?: (stopIndex: number, stop: Stop) => void;
   onDismissAlternatives?: () => void;
+  onOpenGuideDetail?: (stop: Stop) => void;
 }
 
 /** Tek bir günün özet bilgilerini ve dikey durak zaman çizelgesini gösterir. */
 export function DayCard({
   dayPlan,
+  city,
   people,
   startDate,
   selectedStop,
@@ -50,6 +53,7 @@ export function DayCard({
   stopAlternatives = null,
   onSelectAlternative,
   onDismissAlternatives,
+  onOpenGuideDetail,
 }: DayCardProps) {
   const dayDateLabel = formatDayDateTR(startDate, dayPlan.day);
   const totalDurationMin = dayPlan.stops.reduce(
@@ -156,6 +160,7 @@ export function DayCard({
               <div key={`${dayPlan.day}-${originalIndex}-${stop.time}-${stop.name}`} className="flex flex-col gap-3">
                 <StopCard
                   stop={stop}
+                  city={city}
                   index={originalIndex}
                   people={people}
                   isSelected={selectedStop === originalIndex}
@@ -188,6 +193,9 @@ export function DayCard({
                   }
                   isSuggestingAlternatives={
                     suggestingStopIndex === originalIndex
+                  }
+                  onOpenGuideDetail={
+                    onOpenGuideDetail ? () => onOpenGuideDetail(stop) : undefined
                   }
                 />
 

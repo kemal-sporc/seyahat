@@ -18,6 +18,7 @@ import {
   formatCurrencyTRY,
   formatDuration,
 } from "@/lib/format";
+import { estimateTravelBetweenStops } from "@/lib/geo";
 import type { Stop, StopCategory, TripPlan } from "@/lib/schema";
 
 const DAY_COLORS = [
@@ -37,12 +38,21 @@ const ALL_CATEGORIES: StopCategory[] = [
   "eglence",
 ];
 
+export interface UserCoordinates {
+  lat: number;
+  lng: number;
+}
+
 export interface MapViewProps {
   plan: TripPlan | null;
   selectedDay: number;
   selectedStop: number | null;
   onSelectDay?: (day: number) => void;
   onSelectStop?: (stopIndex: number | null) => void;
+  userLocation?: UserCoordinates | null;
+  isLocating?: boolean;
+  locationError?: string | null;
+  onRequestLocation?: () => void;
 }
 
 interface VisibleStopItem {
@@ -50,6 +60,23 @@ interface VisibleStopItem {
   stopIndex: number;
   stop: Stop;
   color: string;
+}
+
+function createUserLocationIcon(): L.DivIcon {
+  return L.divIcon({
+    className: "custom-user-location-marker",
+    html: `<div style="
+      width:18px;
+      height:18px;
+      border-radius:9999px;
+      background:#2563eb;
+      border:3px solid #ffffff;
+      box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.28), 0 2px 8px rgba(15, 23, 42, 0.35);
+    "></div>`,
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+    popupAnchor: [0, -10],
+  });
 }
 
 function createNumberedIcon(
@@ -162,10 +189,15 @@ export function MapView({
   selectedStop,
   onSelectDay,
   onSelectStop,
+  userLocation = null,
+  isLocating = false,
+  locationError = null,
+  onRequestLocation,
 }: MapViewProps) {
   const [viewMode, setViewMode] = useState<"day" | "all">("day");
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [fitCounter, setFitCounter] = useState<number>(0);
+  const [showNavRoute, setShowNavRoute] = useState<boolean>(false);
   const markerRefs = useRef<Record<string, L.Marker | null>>({});
 
   useEffect(() => {
@@ -238,6 +270,26 @@ export function MapView({
     [selectedItem]
   );
 
+  const navTargetStop = useMemo<Stop | null>(
+    () => selectedItem?.stop ?? visibleStops[0]?.stop ?? null,
+    [selectedItem, visibleStops]
+  );
+
+  const navTravel = useMemo(() => {
+    if (!userLocation || !navTargetStop) return null;
+    return estimateTravelBetweenStops(userLocation, navTargetStop);
+  }, [userLocation, navTargetStop]);
+
+  const handleDrawRouteFromUser = () => {
+    if (!userLocation) {
+      setShowNavRoute(true);
+      onRequestLocation?.();
+      return;
+    }
+    setShowNavRoute((prev) => !prev);
+    setFitCounter((n) => n + 1);
+  };
+
   const selectedMarkerKey = selectedItem
     ? `${selectedItem.day}-${selectedItem.stopIndex}`
     : null;
@@ -292,6 +344,21 @@ export function MapView({
                 Tüm günler
               </button>
             </div>
+
+            <Button
+              type="button"
+              variant={showNavRoute && userLocation ? "primary" : "outline"}
+              size="sm"
+              onClick={handleDrawRouteFromUser}
+              disabled={isLocating}
+              title="Anlık konumunuzdan seçili durağa rota çizin"
+            >
+              {isLocating
+                ? "Konum alınıyor..."
+                : showNavRoute && userLocation
+                ? "Rotayı Gizle"
+                : "Konumumdan Rota Çiz"}
+            </Button>
 
             <Button
               type="button"
@@ -350,13 +417,54 @@ export function MapView({
             />
 
             <MapController
-              positions={allPositions}
-              fitKey={fitKey}
+              positions={
+                showNavRoute && userLocation && navTargetStop
+                  ? [
+                      ...allPositions,
+                      [userLocation.lat, userLocation.lng],
+                      [navTargetStop.lat, navTargetStop.lng],
+                    ]
+                  : allPositions
+              }
+              fitKey={`${fitKey}-${showNavRoute && userLocation ? "nav" : "std"}`}
               isFullscreen={isFullscreen}
-              selectedPosition={selectedPosition}
+              selectedPosition={showNavRoute && userLocation ? null : selectedPosition}
               selectedMarkerKey={selectedMarkerKey}
               markerRefs={markerRefs}
             />
+
+            {userLocation && (
+              <Marker
+                position={[userLocation.lat, userLocation.lng]}
+                icon={createUserLocationIcon()}
+              >
+                <Popup>
+                  <div className="text-xs">
+                    <p className="font-semibold text-foreground">
+                      Mevcut Konumunuz
+                    </p>
+                    <p className="text-muted-foreground tabular-nums">
+                      {userLocation.lat.toFixed(4)}, {userLocation.lng.toFixed(4)}
+                    </p>
+                  </div>
+                </Popup>
+              </Marker>
+            )}
+
+            {showNavRoute && userLocation && navTargetStop && (
+              <Polyline
+                positions={[
+                  [userLocation.lat, userLocation.lng],
+                  [navTargetStop.lat, navTargetStop.lng],
+                ]}
+                pathOptions={{
+                  color: "#2563eb",
+                  weight: 4,
+                  opacity: 0.9,
+                  dashArray: "8 6",
+                }}
+              />
+            )}
 
             {visibleDays.map((dayPlan) => {
               const positions = dayPlan.stops.map(
@@ -440,6 +548,79 @@ export function MapView({
               );
             })}
           </MapContainer>
+        </div>
+      )}
+
+      {/* Canlı Navigasyon Bilgi Çubuğu */}
+      {locationError && (
+        <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+          {locationError}
+        </p>
+      )}
+
+      {plan && navTargetStop && (showNavRoute || userLocation) && (
+        <div className="flex flex-col gap-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-semibold text-foreground">
+                Hedef: {navTargetStop.name}
+              </span>
+              {navTravel && (
+                <p className="mt-0.5 text-muted-foreground">
+                  Konumunuza uzaklık: <strong>{navTravel.label}</strong>
+                </p>
+              )}
+            </div>
+            {!userLocation && onRequestLocation && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onRequestLocation}
+                disabled={isLocating}
+              >
+                {isLocating ? "Konum alınıyor..." : "Konumumu Güncelle"}
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={
+                userLocation
+                  ? `https://www.google.com/maps/dir/?api=1&origin=${userLocation.lat},${userLocation.lng}&destination=${navTargetStop.lat},${navTargetStop.lng}`
+                  : `https://www.google.com/maps/dir/?api=1&destination=${navTargetStop.lat},${navTargetStop.lng}`
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-foreground transition-colors hover:bg-surface-muted"
+            >
+              Google Maps Yol Tarifi
+            </a>
+            <a
+              href={
+                userLocation
+                  ? `https://yandex.com.tr/maps/?rtext=${userLocation.lat},${userLocation.lng}~${navTargetStop.lat},${navTargetStop.lng}&rtt=auto`
+                  : `https://yandex.com.tr/maps/?pt=${navTargetStop.lng},${navTargetStop.lat}&z=15&l=map`
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-foreground transition-colors hover:bg-surface-muted"
+            >
+              Yandex Maps
+            </a>
+            <a
+              href={
+                userLocation
+                  ? `https://maps.apple.com/?saddr=${userLocation.lat},${userLocation.lng}&daddr=${navTargetStop.lat},${navTargetStop.lng}`
+                  : `https://maps.apple.com/?daddr=${navTargetStop.lat},${navTargetStop.lng}`
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-foreground transition-colors hover:bg-surface-muted"
+            >
+              Apple Maps
+            </a>
+          </div>
         </div>
       )}
 

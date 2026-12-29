@@ -17,6 +17,7 @@ export interface WeatherResponse {
   city: string;
   resolvedName?: string;
   days: WeatherDay[];
+  isDateFallback?: boolean;
   message?: string;
 }
 
@@ -56,6 +57,7 @@ export async function GET(request: Request) {
   const days = Number.isFinite(rawDays)
     ? Math.min(5, Math.max(1, Math.round(rawDays)))
     : 3;
+  const startDateParam = searchParams.get("startDate")?.trim() ?? "";
 
   if (city.length < 2 || city.length > 80 || !/\p{L}/u.test(city)) {
     return NextResponse.json(
@@ -106,7 +108,24 @@ export async function GET(request: Request) {
       } satisfies WeatherResponse);
     }
 
-    const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${first.latitude}&longitude=${first.longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum&timezone=auto&forecast_days=${days}`;
+    let dateRangeQuery = `forecast_days=${days}`;
+    let isDateFallback = false;
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startDateParam)) {
+      const start = new Date(`${startDateParam}T00:00:00Z`);
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const diffDays = Math.round((start.getTime() - todayUtc) / 86_400_000);
+      if (diffDays >= 0 && diffDays + days <= 15) {
+        const end = new Date(start.getTime() + (days - 1) * 86_400_000);
+        const endIso = end.toISOString().slice(0, 10);
+        dateRangeQuery = `start_date=${startDateParam}&end_date=${endIso}`;
+      } else {
+        isDateFallback = true;
+      }
+    }
+
+    const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${first.latitude}&longitude=${first.longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum&timezone=auto&${dateRangeQuery}`;
     const forecastRes = await fetch(forecastUrl, {
       signal: AbortSignal.timeout(8000),
       next: { revalidate: 1800 },
@@ -171,6 +190,7 @@ export async function GET(request: Request) {
       city,
       resolvedName,
       days: parsedDays,
+      ...(isDateFallback ? { isDateFallback: true } : {}),
     } satisfies WeatherResponse);
   } catch {
     return NextResponse.json({
